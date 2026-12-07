@@ -53,3 +53,20 @@ bandit-report.json
 
 # Testing assets
 *.safetensors
+
+# Ephemeral working plans and research notes: uncommitted, gone after merge.
+.scratch/
+
+# Per-checkout session role for the brief guard hook (see scripts/role.mjs)
+.claude/role.local
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Secrets
+*.pem
+*.key
+secrets/
+
+# Tooling for the harness scripts and Windows folder settings
+node_modules/
+desktop.ini

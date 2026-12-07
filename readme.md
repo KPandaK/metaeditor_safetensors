@@ -75,5 +75,14 @@ Follow these steps to set up MetaEditor SafeTensors for development:
 
 You’re now ready to build, test, and run the application!
 
+## How this repository is built
+
+MetaEditor Safetensors is built with coding agents. `CLAUDE.md` says how they work here. The short version:
+
+- `docs/briefs/` says what the product does. Code and tests follow it.
+- `docs/adr/` says why it is built the way it is.
+- `docs/GLOSSARY.md` holds the vocabulary.
+- `scripts/manifest.mjs --check` and the hooks in `scripts/hooks/` enforce the rules. They need Node 22 or later and nothing else.
+
 ## License
 MIT License

@@ -1,0 +1,13 @@
+# Normalise line endings in the repository to LF; editors may use CRLF locally.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.jpg binary
+*.ico binary
+
+# Planning commits on parallel branches add lines to the same places; keep both sides.
+docs/briefs/*.md merge=union
+docs/MANIFEST.md merge=union
+docs/adr/README.md merge=union

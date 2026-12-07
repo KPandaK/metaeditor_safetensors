@@ -2,9 +2,9 @@ name: Security Scan
 
 on:
   pull_request:
-    branches: [master, dev]
+    branches: [main, dev]
   push:
-    branches: [master, dev]
+    branches: [main, dev]
   schedule:
     - cron: '0 6 * * 1'  # Weekly on Monday at 6 AM UTC
   workflow_dispatch:  # Manual trigger
