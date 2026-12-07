@@ -23,7 +23,6 @@ from PySide6.QtWidgets import (
 
 from metaeditor_safetensors.app import App, build_app
 
-
 # The form's fields, by the name a scenario uses for them.
 FIELDS = {
     "title": "title_edit",
