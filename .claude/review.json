@@ -1,0 +1,63 @@
+{
+  "rubric": "REVIEW.md",
+  "model": "opus",
+  "effort": "medium",
+  "tools": [
+    "Read",
+    "Grep",
+    "Glob",
+    "Bash"
+  ],
+  "reviewers": [
+    {
+      "name": "spec",
+      "instructions": ".claude/agents/spec-reviewer.md"
+    },
+    {
+      "name": "code",
+      "instructions": ".claude/agents/code-reviewer.md",
+      "when": {
+        "paths": [
+          "**"
+        ],
+        "except": [
+          "**/*.md"
+        ]
+      }
+    },
+    {
+      "name": "surface",
+      "instructions": ".claude/agents/surface-reviewer.md",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob"
+      ]
+    }
+  ],
+  "gate": {
+    "inboxFile": "docs/briefs/INBOX.md",
+    "ownerPaths": [
+      ".github/**",
+      "scripts/hooks/**",
+      "scripts/manifest.mjs",
+      "scripts/role.mjs",
+      "pyproject.toml",
+      "justfile",
+      "**/CLAUDE.md",
+      "**/CLAUDE.local.md",
+      "**/.claude/**",
+      "**/.mcp.json",
+      "REVIEW.md"
+    ],
+    "instructionPaths": [
+      "**/CLAUDE.md",
+      "**/CLAUDE.local.md",
+      "**/.claude/**",
+      "**/.mcp.json",
+      "scripts/hooks/**",
+      "REVIEW.md",
+      "scripts/manifest.mjs"
+    ]
+  }
+}

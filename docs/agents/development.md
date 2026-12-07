@@ -20,3 +20,15 @@ Read this before setting up a checkout, running the app or tests, or when a buil
 - A new feature or bug fix comes with a test for it.
 - `just presub` runs Ruff format, Ruff lint with fixes, mypy and the tests. Run it before committing; CI runs the same checks plus Bandit and pip-audit.
 - After a change to behavior, start the app and exercise it: open a `.safetensors` file, view, edit and save its metadata, and reopen it to confirm the change persisted. Without a sample file, check that the window, menus and dialogs open and that a missing file is reported.
+
+## Merge review
+
+Docket, on the owner's machine, reviews each pull request into `dev` once its CI passes, with the reviewers `.claude/review.json` names and the `REVIEW.md` rubric, both read from `dev`. It posts the findings on the pull request and hands a clean one to auto-merge. Pull requests into `main` are releases and wait on the owner.
+
+To see where a pull request stands, ask Docket instead of polling GitHub, with a Bash timeout of 10 minutes:
+
+```bash
+curl -sS --max-time 600 "http://127.0.0.1:4477/repos/KPandaK/metaeditor_safetensors/pulls/<n>?head=<sha>&wait=540"
+```
+
+The answer is the state as JSON; its states and what each asks of you are in Docket's README (Sessions), in `KPandaK/docket`. If curl cannot connect, Docket is not running: report that rather than guessing. A 400 means the URL is wrong: report it and stop.
