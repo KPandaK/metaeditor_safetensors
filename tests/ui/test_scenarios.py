@@ -2,7 +2,10 @@
 
 import hashlib
 
-from .driver import (
+from metaeditor_safetensors.services import safetensors_service
+from metaeditor_safetensors.services.safetensors_service import SafetensorsService
+
+from ..model_files import (
     TENSOR_DATA,
     read_metadata,
     read_tensor_data,
@@ -184,3 +187,41 @@ def test_compliance_names_what_is_missing_or_invalid(ui, tmp_path):
     ui.open(write_model_file(tmp_path / "bare.safetensors", {"my.custom": "x"}))
     assert ui.compliance == "Status: Not Compliant"
     assert "title" in ui.compliance_details
+
+
+def test_a_failed_save_stays_on_screen_while_the_hash_check_finishes(
+    ui, tmp_path, monkeypatch
+):
+    """verifies: PRD-METAEDITOR-R04"""
+    path = write_model_file(
+        tmp_path / "nohash.safetensors", {"modelspec.title": "No Hash"}
+    )
+    before = path.read_bytes()
+
+    # The first hash check is still running when the user saves.
+    real_hash = SafetensorsService.compute_hash_async
+    held = []
+
+    def slow_first_hash(service, *args, **kwargs):
+        if not held:
+            held.append(args)
+            return
+        real_hash(service, *args, **kwargs)
+
+    monkeypatch.setattr(SafetensorsService, "compute_hash_async", slow_first_hash)
+    # The write fails at its last step, as on a full disk.
+    monkeypatch.setattr(
+        safetensors_service.os,
+        "replace",
+        lambda *a: (_ for _ in ()).throw(OSError("No space left on device")),
+    )
+
+    ui.open(path, wait=False)
+    ui.type_into("author", "Me")
+    ui.press("Ctrl+S")
+    ui.screenshot("save-failed")
+
+    assert ui.status_message.startswith("Save failed")
+    assert ui.hash_offer_shown
+    assert ui.has_unsaved_changes
+    assert path.read_bytes() == before

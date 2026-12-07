@@ -23,15 +23,6 @@ from PySide6.QtWidgets import (
 
 from metaeditor_safetensors.app import App, build_app
 
-from ..model_files import TENSOR_DATA, read_metadata, read_tensor_data, write_model_file
-
-__all__ = [
-    "UiDriver",
-    "TENSOR_DATA",
-    "read_metadata",
-    "read_tensor_data",
-    "write_model_file",
-]
 
 # The form's fields, by the name a scenario uses for them.
 FIELDS = {
@@ -112,10 +103,14 @@ class UiDriver:
 
     # -- what the user does -------------------------------------------------
 
-    def open(self, path: Path):
-        """Open a file the way a drop onto the window does."""
+    def open(self, path: Path, wait: bool = True):
+        """Open a file the way a drop onto the window does. With wait unset,
+        return while the hash check may still be running."""
         self.view.file_dropped.emit(str(path))
-        self.wait_until_idle()
+        if wait:
+            self.wait_until_idle()
+        else:
+            QTest.qWait(50)
 
     def type_into(self, name: str, text: str, replace: bool = True):
         widget = self.field(name)
