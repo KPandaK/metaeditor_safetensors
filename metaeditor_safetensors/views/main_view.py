@@ -1,5 +1,6 @@
 import functools
 import logging
+from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import (
@@ -9,7 +10,7 @@ from PySide6.QtGui import (
     QDropEvent,
     QIcon,
 )
-from PySide6.QtWidgets import QMainWindow, QWidget
+from PySide6.QtWidgets import QMainWindow, QPushButton, QWidget
 
 from ..layouts.main_ui_layout import Ui_EditorPanel
 from ..models.modelspec import ModelType
@@ -36,11 +37,17 @@ class MainView(QMainWindow):
     clear_thumbnail_requested = Signal()
     view_thumbnail_requested = Signal()
 
+    # --- Hash Signals ---
+    set_hash_requested = Signal()
+
     def __init__(self, config_service):
         super().__init__()
 
         # Store config service reference
         self._config_service = config_service
+
+        # Asked before the window closes; returning False keeps it open
+        self._close_guard: Optional[Callable[[], bool]] = None
 
         # Set window size from config
         width, height = self._config_service.get_window_size()
@@ -75,9 +82,27 @@ class MainView(QMainWindow):
         self.setAcceptDrops(True)
 
     def _setup_status_bar(self):
+        self.set_hash_button = QPushButton("Set Hash")
+        self.set_hash_button.setObjectName("SetHashButton")
+        self.set_hash_button.setVisible(False)
+        self.set_hash_button.clicked.connect(self.set_hash_requested)
+
         self.status_widget = StatusWidget()
         self.statusBar().setSizeGripEnabled(False)
+        self.statusBar().addPermanentWidget(self.set_hash_button)
         self.statusBar().addPermanentWidget(self.status_widget)
+
+    def show_hash_offer(self, computed_hash: Optional[str]):
+        """Offer to store the computed hash, or hide the offer when None."""
+        self.set_hash_button.setVisible(computed_hash is not None)
+        if computed_hash is not None:
+            self.set_hash_button.setToolTip(
+                "The stored hash is missing or does not match this file's "
+                f"tensor data. Click to set it to:\n{computed_hash}"
+            )
+
+    def set_close_guard(self, guard: Callable[[], bool]):
+        self._close_guard = guard
 
     def _create_menu_bar(self):
         """Creates the main menu bar and its actions."""
@@ -179,7 +204,6 @@ class MainView(QMainWindow):
         self.ui.clear_thumbnail_btn.clicked.connect(self.clear_thumbnail_requested)
         self.ui.view_thumbnail_btn.clicked.connect(self.view_thumbnail_requested)
 
-    # TODO: Initial state isn't being set up correctly. Initial value is always UNKNOWN
     def _setup_type_combobox(self):
         self.ui.type_select.clear()
 
@@ -187,8 +211,16 @@ class MainView(QMainWindow):
         for model_type in ModelType:
             self.ui.type_select.addItem(model_type.value, model_type)
 
-        # Set default to UNKNOWN
-        index = self.ui.type_select.findData(ModelType.UNKNOWN)
+        # The model type is shown, never written: which key would store it is
+        # an open question in the product brief.
+        self.ui.type_select.setEnabled(False)
+        self.ui.type_select.setToolTip(
+            "Detected from the metadata. It is not saved to the file."
+        )
+        self.set_model_type(ModelType.UNKNOWN)
+
+    def set_model_type(self, model_type: ModelType):
+        index = self.ui.type_select.findData(model_type)
         if index >= 0:
             self.ui.type_select.setCurrentIndex(index)
 
@@ -214,7 +246,6 @@ class MainView(QMainWindow):
 
     def set_all_fields_enabled(self, enabled: bool):
         self.ui.title_edit.setEnabled(enabled)
-        self.ui.type_select.setEnabled(enabled)
         self.ui.description_edit.setEnabled(enabled)
         self.ui.author_edit.setEnabled(enabled)
         self.ui.date_time_edit.setEnabled(enabled)
@@ -259,6 +290,10 @@ class MainView(QMainWindow):
         event.ignore()
 
     def closeEvent(self, event):
+        if self._close_guard is not None and not self._close_guard():
+            event.ignore()
+            return
+
         # Save current window size
         geometry = self.geometry()
         self._config_service.set_window_size(geometry.width(), geometry.height())

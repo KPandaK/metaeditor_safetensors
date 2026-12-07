@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QSizePolicy, QToolButton, QToolTip
 
-from ..models.modelspec import ComplianceLevel
+from ..models.modelspec import ComplianceLevel, ModelType
 from ..services.modelspec_service import ComplianceResult
 
 
@@ -123,8 +123,8 @@ class StatusWidget(QToolButton):
         html_parts.append("</div>")
 
         # Model category if available
-        if result.model_category.value != "unknown":
-            category_name = result.model_category.value.replace("_", " ").title()
+        if result.model_category != ModelType.UNKNOWN:
+            category_name = result.model_category.value
             html_parts.append('<div style="margin-bottom: 10px;">')
             html_parts.append(
                 f'<b>Model Type:</b> <span style="color: #f0f0f0;">{category_name}</span>'

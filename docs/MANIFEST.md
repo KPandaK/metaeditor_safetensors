@@ -12,7 +12,7 @@ None.
 
 ## Inbox
 
-Empty.
+3 open entries in docs/briefs/INBOX.md; a planning pass closes them before the branch merges.
 
 ## Problems
 

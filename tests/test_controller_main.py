@@ -1,0 +1,290 @@
+"""
+Tests for MainController
+========================
+
+Drive the real view, model and services through the controller, as the user
+would, against model files written by the official safetensors library.
+"""
+
+import os
+
+import numpy as np
+import pytest
+from PySide6.QtWidgets import QFileDialog, QMessageBox
+from safetensors import safe_open
+from safetensors.numpy import load_file, save_file
+
+from metaeditor_safetensors.controllers.main_controller import MainController
+from metaeditor_safetensors.models.metadata import Metadata
+from metaeditor_safetensors.services.modelspec_service import ModelSpecService
+from metaeditor_safetensors.services.safetensors_service import SafetensorsService
+from metaeditor_safetensors.services.utility import ModelType
+from metaeditor_safetensors.services.widget_binding_service import (
+    WidgetBindingService,
+)
+from metaeditor_safetensors.views.main_view import MainView
+from metaeditor_safetensors.widgets.optional_date_time_edit import NO_DATE
+
+TENSORS = {"weight": np.arange(1024, dtype=np.float32)}
+Button = QMessageBox.StandardButton
+
+
+def file_metadata(path):
+    with safe_open(path, framework="numpy") as f:
+        return f.metadata()
+
+
+@pytest.fixture
+def make_file(tmp_path):
+    def make(name, metadata):
+        path = str(tmp_path / name)
+        save_file(TENSORS, path, metadata=metadata)
+        return path
+
+    return make
+
+
+@pytest.fixture
+def app(qtbot, mocker):
+    # The binding service is a singleton: start each test with a fresh one
+    WidgetBindingService.cache_clear()  # type: ignore[attr-defined]
+    model = Metadata()
+    WidgetBindingService().set_metadata_service(model)
+
+    config = mocker.MagicMock()
+    config.get_window_size.return_value = (800, 600)
+    config.get_recent_files.return_value = []
+
+    view = MainView(config)
+    service = SafetensorsService()
+    controller = MainController(
+        model,
+        view,
+        config,
+        service,
+        mocker.MagicMock(),
+        ModelSpecService(model),
+    )
+    yield controller
+    # Close without the unsaved-changes prompt a test may leave pending
+    model.load_data({})
+    view.close()
+    controller.shutdown()
+    WidgetBindingService.cache_clear()  # type: ignore[attr-defined]
+
+
+def open_and_check(controller, qtbot, path):
+    controller._load_file(path)
+    qtbot.waitUntil(lambda: not controller._hash_running, timeout=5000)
+
+
+def save_and_wait(controller, qtbot, start):
+    start()
+    qtbot.waitUntil(
+        lambda: not controller._safetensor_service.is_saving()
+        and controller._view.ui.title_edit.isEnabled(),
+        timeout=5000,
+    )
+
+
+def test_opening_a_file_changes_nothing(app, qtbot, make_file):
+    """verifies: PRD-METAEDITOR-R01"""
+    metadata = {
+        "modelspec.title": "My Model",
+        "modelspec.architecture": "stable-diffusion-xl-v1-base",
+        "modelspec.tags": "a,b",
+        "custom.key": "kept",
+    }
+    path = make_file("model.safetensors", metadata)
+
+    open_and_check(app, qtbot, path)
+
+    assert app._model.get_all_data() == metadata
+    assert not app._model.is_dirty()
+    assert "*" not in app._view.windowTitle()
+    # The detected model type is shown, never stored
+    assert app._view.ui.type_select.currentData() == ModelType.IMAGE_GENERATION
+    assert not app._view.ui.type_select.isEnabled()
+
+
+def test_file_without_date_shows_no_date_and_writes_none(app, qtbot, make_file):
+    """verifies: PRD-METAEDITOR-R01"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+
+    open_and_check(app, qtbot, path)
+    app._view.ui.title_edit.setText("New title")
+    save_and_wait(app, qtbot, app.on_save_requested)
+
+    assert app._view.ui.date_time_edit.dateTime() == NO_DATE
+    assert file_metadata(path) == {"modelspec.title": "New title"}
+
+
+def test_wrong_hash_is_offered_and_set_only_when_user_agrees(app, qtbot, make_file):
+    """verifies: PRD-METAEDITOR-R02"""
+    wrong = "0x" + "0" * 64
+    path = make_file("model.safetensors", {"modelspec.hash_sha256": wrong})
+
+    open_and_check(app, qtbot, path)
+
+    computed = app._safetensor_service.calculate_hash(path)
+    assert not app._view.set_hash_button.isHidden()
+    assert app._model.get_value("modelspec.hash_sha256") == wrong
+    assert not app._model.is_dirty()
+
+    app._view.set_hash_button.click()
+
+    assert app._model.get_value("modelspec.hash_sha256") == computed
+    assert app._model.is_dirty()
+    assert app._view.set_hash_button.isHidden()
+
+
+def test_missing_hash_is_offered_and_correct_hash_is_not(app, qtbot, make_file):
+    """verifies: PRD-METAEDITOR-R02"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    open_and_check(app, qtbot, path)
+    assert not app._view.set_hash_button.isHidden()
+
+    computed = app._safetensor_service.calculate_hash(path)
+    good = make_file("good.safetensors", {"modelspec.hash_sha256": computed})
+    open_and_check(app, qtbot, good)
+    assert app._view.set_hash_button.isHidden()
+
+
+def test_edited_values_are_saved_as_strings(app, qtbot, make_file):
+    """verifies: PRD-METAEDITOR-R06"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    open_and_check(app, qtbot, path)
+
+    app._view.ui.tags_edit.setText("anime, style ,, lora")
+    app._view.ui.author_edit.setText("Me")
+    save_and_wait(app, qtbot, app.on_save_requested)
+
+    saved = file_metadata(path)
+    assert saved == {
+        "modelspec.title": "T",
+        "modelspec.tags": "anime, style, lora",
+        "modelspec.author": "Me",
+    }
+    assert all(isinstance(v, str) for v in saved.values())
+    np.testing.assert_array_equal(load_file(path)["weight"], TENSORS["weight"])
+
+
+def test_failed_save_as_keeps_the_open_file(app, qtbot, make_file, mocker, tmp_path):
+    """verifies: PRD-METAEDITOR-R04"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    open_and_check(app, qtbot, path)
+    app._view.ui.title_edit.setText("Changed")
+
+    missing_dir = str(tmp_path / "missing" / "copy.safetensors")
+    mocker.patch.object(QFileDialog, "getSaveFileName", return_value=(missing_dir, ""))
+    save_and_wait(app, qtbot, app.on_save_as_requested)
+
+    assert app._current_file == path
+    assert app._model.is_dirty()
+    assert "Save failed" in app._view.statusBar().currentMessage()
+    assert not os.path.exists(missing_dir)
+    assert file_metadata(path) == {"modelspec.title": "T"}
+
+
+def test_save_as_moves_to_the_new_file_after_success(
+    app, qtbot, make_file, mocker, tmp_path
+):
+    """verifies: PRD-METAEDITOR-R04"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    open_and_check(app, qtbot, path)
+    app._view.ui.title_edit.setText("Changed")
+
+    target = str(tmp_path / "copy.safetensors")
+    mocker.patch.object(QFileDialog, "getSaveFileName", return_value=(target, ""))
+    save_and_wait(app, qtbot, app.on_save_as_requested)
+
+    assert app._current_file == target
+    assert not app._model.is_dirty()
+    assert file_metadata(target) == {"modelspec.title": "Changed"}
+    assert file_metadata(path) == {"modelspec.title": "T"}
+
+
+@pytest.fixture
+def dirty_app(app, qtbot, make_file):
+    first = make_file("first.safetensors", {"modelspec.title": "First"})
+    second = make_file("second.safetensors", {"modelspec.title": "Second"})
+    open_and_check(app, qtbot, first)
+    app._view.ui.title_edit.setText("Edited")
+    return app, first, second
+
+
+def test_cancel_keeps_unsaved_changes_on_open(dirty_app, mocker):
+    """verifies: PRD-METAEDITOR-R10"""
+    app, first, second = dirty_app
+    ask = mocker.patch.object(app, "_ask_unsaved_changes", return_value=Button.Cancel)
+
+    app.on_file_dropped(second)
+
+    ask.assert_called_once()
+    assert app._current_file == first
+    assert app._model.get_value("modelspec.title") == "Edited"
+
+
+def test_discard_opens_the_other_file(dirty_app, qtbot, mocker):
+    """verifies: PRD-METAEDITOR-R10"""
+    app, first, second = dirty_app
+    mocker.patch.object(app, "_ask_unsaved_changes", return_value=Button.Discard)
+
+    app.on_recent_file_triggered(second)
+    qtbot.waitUntil(lambda: not app._hash_running, timeout=5000)
+
+    assert app._current_file == second
+    assert file_metadata(first) == {"modelspec.title": "First"}
+
+
+def test_save_then_opens_the_other_file(dirty_app, qtbot, mocker):
+    """verifies: PRD-METAEDITOR-R10"""
+    app, first, second = dirty_app
+    mocker.patch.object(app, "_ask_unsaved_changes", return_value=Button.Save)
+
+    app.on_file_dropped(second)
+    qtbot.waitUntil(lambda: app._current_file == second, timeout=5000)
+
+    assert file_metadata(first) == {"modelspec.title": "Edited"}
+
+
+def test_no_prompt_without_unsaved_changes(app, qtbot, make_file, mocker):
+    """verifies: PRD-METAEDITOR-R10"""
+    first = make_file("first.safetensors", {"modelspec.title": "First"})
+    second = make_file("second.safetensors", {"modelspec.title": "Second"})
+    open_and_check(app, qtbot, first)
+    ask = mocker.patch.object(app, "_ask_unsaved_changes")
+
+    app.on_file_dropped(second)
+
+    ask.assert_not_called()
+    assert app._current_file == second
+
+
+def test_close_and_exit_ask_about_unsaved_changes(dirty_app, mocker):
+    """verifies: PRD-METAEDITOR-R10"""
+    app, first, _ = dirty_app
+    app._view.show()
+    ask = mocker.patch.object(app, "_ask_unsaved_changes", return_value=Button.Cancel)
+
+    assert app._view.close() is False
+    app.on_exit_requested()
+
+    assert ask.call_count == 2
+    assert app._view.isVisible()
+
+    ask.return_value = Button.Discard
+    assert app._view.close() is True
+    assert file_metadata(first) == {"modelspec.title": "First"}
+
+
+def test_save_on_close_saves_then_closes(dirty_app, qtbot, mocker):
+    """verifies: PRD-METAEDITOR-R10"""
+    app, first, _ = dirty_app
+    app._view.show()
+    mocker.patch.object(app, "_ask_unsaved_changes", return_value=Button.Save)
+
+    assert app._view.close() is False
+    qtbot.waitUntil(lambda: not app._view.isVisible(), timeout=5000)
+
+    assert file_metadata(first) == {"modelspec.title": "Edited"}

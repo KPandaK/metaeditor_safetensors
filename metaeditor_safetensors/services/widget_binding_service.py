@@ -8,7 +8,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QWidget
 
 from ..models.metadata import ChangeSource
-from ..models.modelspec import ModelType
+from ..widgets.optional_date_time_edit import NO_DATE
 
 logger = logging.getLogger(__name__)
 
@@ -175,7 +175,7 @@ class WidgetBindingService:
                 if binding.setter == "setText" or binding.setter == "setPlainText":
                     getattr(binding.widget, binding.setter)("")
                 elif binding.setter == "setDateTime":
-                    getattr(binding.widget, binding.setter)(QDateTime.currentDateTime())
+                    getattr(binding.widget, binding.setter)(NO_DATE)
                 elif binding.setter == "setCurrentIndex":
                     # For comboboxes, set to first item (usually "Unknown")
                     getattr(binding.widget, binding.setter)(0)
@@ -189,9 +189,12 @@ class WidgetBindingService:
                 binding.widget.blockSignals(False)
 
 
-# Converter functions for common data types
+# Converter functions for common data types. Every value they give the
+# metadata is a string; an empty string removes the key.
 def datetime_to_iso_string(dt: QDateTime) -> str:
     if isinstance(dt, QDateTime):
+        if dt == NO_DATE:
+            return ""
         return dt.toString(Qt.DateFormat.ISODateWithMs)
     return str(dt)
 
@@ -205,35 +208,24 @@ def iso_string_to_datetime(value: Any) -> QDateTime:
             dt = QDateTime.fromString(value, Qt.DateFormat.ISODate)
         if dt.isValid():
             return dt
-    # Return current time as fallback
-    return QDateTime.currentDateTime()
+    # No date, or one the widget cannot show: show that none is set
+    return NO_DATE
 
 
-def model_type_to_string(model_type: ModelType) -> str:
-    if isinstance(model_type, ModelType):
-        return model_type.value
-    return str(model_type)
+def normalize_tags(value: Any) -> str:
+    """Return tags as one comma-separated string."""
+    if isinstance(value, list):
+        tags = [str(tag).strip() for tag in value]
+    elif isinstance(value, str):
+        tags = [tag.strip() for tag in value.split(",")]
+    else:
+        return ""
+    return ", ".join(tag for tag in tags if tag)
 
 
-def string_to_model_type(value: Any) -> ModelType:
-    if isinstance(value, str):
-        for model_type in ModelType:
-            if model_type.value == value:
-                return model_type
-    return ModelType.UNKNOWN
-
-
-def string_to_tags(value: Any) -> List[str]:
-    if isinstance(value, str):
-        return [tag.strip() for tag in value.split(",") if tag.strip()]
-    elif isinstance(value, list):
-        return [str(tag).strip() for tag in value if str(tag).strip()]
-    return []
-
-
-def tags_to_string(tags):
+def tags_to_string(tags: Any) -> str:
     if isinstance(tags, list):
-        return ", ".join(tags) if tags else ""
+        return normalize_tags(tags)
     elif isinstance(tags, str):
         return tags
     return ""
