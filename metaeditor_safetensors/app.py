@@ -1,7 +1,10 @@
 import logging
 import os
 import sys
+from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+from typing import Optional
 
 from PySide6.QtWidgets import QApplication
 
@@ -22,22 +25,26 @@ def get_app_version():
         return "dev"
 
 
-def main():
-    # Set logging level from environment variable
-    log_level = getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
-    logging.basicConfig(level=log_level)
+@dataclass
+class App:
+    """The assembled application: what main() runs and the UI driver drives."""
 
-    # Create the QApplication instance. This is a requirement for any Qt app.
-    app = QApplication(sys.argv)
+    model: Metadata
+    view: MainView
+    controller: MainController
+    config_service: ConfigService
+    theme_service: ThemeService
 
-    app.setApplicationDisplayName("Safetensors Metadata Editor")
-    app.setApplicationVersion(get_app_version())
+    def shutdown(self):
+        self.controller.shutdown()
+        self.theme_service.shutdown()
 
-    # Instantiate services.
-    config_service = ConfigService()
+
+def build_app(qt_app: QApplication, config_path: Optional[Path] = None) -> App:
+    """Wire the services, model, view and controller, and start the controller."""
+    config_service = ConfigService(config_path)
     safetensors_service = SafetensorsService()
 
-    # Instantiate the MVC components.
     model = Metadata()
 
     widget_binding_service = WidgetBindingService()
@@ -49,7 +56,7 @@ def main():
     # Initialize theme service
     theme_service = ThemeService()
     theme_service.add_theme_changed_observer(
-        lambda theme: app.setStyleSheet(theme.get_qss())
+        lambda theme: qt_app.setStyleSheet(theme.get_qss())
     )
 
     view = MainView(config_service)
@@ -61,16 +68,28 @@ def main():
         theme_service,
         modelspec_service,
     )
-
-    # Run the application.
     controller.run()
+    return App(model, view, controller, config_service, theme_service)
+
+
+def main():
+    # Set logging level from environment variable
+    log_level = getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
+    logging.basicConfig(level=log_level)
+
+    # Create the QApplication instance. This is a requirement for any Qt app.
+    app = QApplication(sys.argv)
+
+    app.setApplicationDisplayName("Safetensors Metadata Editor")
+    app.setApplicationVersion(get_app_version())
+
+    parts = build_app(app)
 
     # Start the Qt event loop.
     try:
         exit_code = app.exec()
     finally:
         # Ensure proper cleanup before exit
-        controller.shutdown()
-        theme_service.shutdown()
+        parts.shutdown()
 
     sys.exit(exit_code)

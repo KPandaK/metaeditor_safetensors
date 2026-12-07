@@ -109,8 +109,10 @@ def open_and_check(controller, qtbot, path):
 def save_and_wait(controller, qtbot, start):
     start()
     qtbot.waitUntil(
-        lambda: not controller._safetensor_service.is_saving()
-        and controller._view.ui.title_edit.isEnabled(),
+        lambda: (
+            not controller._safetensor_service.is_saving()
+            and controller._view.ui.title_edit.isEnabled()
+        ),
         timeout=5000,
     )
 
