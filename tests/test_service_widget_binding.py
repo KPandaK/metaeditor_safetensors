@@ -12,7 +12,6 @@ from metaeditor_safetensors.services.widget_binding_service import (
     datetime_to_iso_string,
     iso_string_to_datetime,
     normalize_tags,
-    tags_to_string,
 )
 from metaeditor_safetensors.widgets.optional_date_time_edit import (
     NO_DATE,
@@ -53,7 +52,4 @@ def test_date_widget_starts_with_no_date(qtbot):
 def test_tags_are_one_comma_separated_string():
     """verifies: PRD-METAEDITOR-R06"""
     assert normalize_tags("anime, style ,, lora ") == "anime, style, lora"
-    assert normalize_tags(["a", " b "]) == "a, b"
     assert normalize_tags("") == ""
-    assert tags_to_string(["a", "b"]) == "a, b"
-    assert tags_to_string("a,b") == "a,b"

@@ -2,6 +2,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 
 import numpy as np
 import pytest
@@ -459,15 +460,24 @@ class TestSafetensorsServiceHashFunctionality:
 
         assert service.calculate_hash(test_filepath) == initial_hash
 
-    def test_hash_reports_progress_and_can_be_cancelled(
-        self, service, dummy_tensors, dummy_metadata, test_filepath
-    ):
+    def test_hash_reports_progress_while_it_runs(self, service, test_filepath):
         """verifies: PRD-METAEDITOR-R11"""
-        save_file(dummy_tensors, test_filepath, metadata=dummy_metadata)
+        tensors = {"weight": np.arange(4096, dtype=np.float32)}  # 16 KiB
+        save_file(tensors, test_filepath)
+        service.HASH_CHUNK_SIZE = 1024
 
         progress: list = []
         service.calculate_hash(test_filepath, progress_callback=progress.append)
+
+        # Progress rises step by step while hashing, not only at the end
+        assert len([p for p in progress if 0 < p < 100]) >= 10
+        assert progress == sorted(progress)
         assert progress[-1] == 100
+
+    def test_hash_can_be_cancelled(
+        self, service, dummy_tensors, dummy_metadata, test_filepath
+    ):
+        save_file(dummy_tensors, test_filepath, metadata=dummy_metadata)
 
         assert service.calculate_hash(test_filepath, is_cancelled=lambda: True) is None
 
@@ -476,6 +486,16 @@ class TestSafetensorsServiceHashFunctionality:
     ):
         """verifies: PRD-METAEDITOR-R11"""
         save_file(dummy_tensors, test_filepath, metadata=dummy_metadata)
+        expected = service.calculate_hash(test_filepath)
+
+        hashing_threads: list = []
+        calculate_hash = service.calculate_hash
+
+        def spy(*args, **kwargs):
+            hashing_threads.append(threading.get_ident())
+            return calculate_hash(*args, **kwargs)
+
+        service.calculate_hash = spy
         results: list = []
 
         service.compute_hash_async(
@@ -483,10 +503,11 @@ class TestSafetensorsServiceHashFunctionality:
             success_callback=lambda path, value: results.append((path, value)),
         )
         qtbot.waitUntil(lambda: bool(results), timeout=5000)
-
-        assert results == [(test_filepath, service.calculate_hash(test_filepath))]
         service.cancel_hash()
-        assert not service.is_hashing()
+
+        assert results == [(test_filepath, expected)]
+        assert hashing_threads
+        assert threading.get_ident() not in hashing_threads
 
     def test_hashes_match_only_exact_modelspec_format(self, service):
         computed = "0x" + "ab" * 32

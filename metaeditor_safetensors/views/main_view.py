@@ -230,8 +230,7 @@ class MainView(QMainWindow):
         for model_type in ModelType:
             self.ui.type_select.addItem(model_type.value, model_type)
 
-        # The model type is shown, never written: which key would store it is
-        # an open question in the product brief.
+        # The model type is shown and never stored (PRD-METAEDITOR-R14).
         self.ui.type_select.setEnabled(False)
         self.ui.type_select.setToolTip(
             "Detected from the metadata. It is not saved to the file."

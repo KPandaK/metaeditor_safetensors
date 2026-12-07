@@ -25,7 +25,6 @@ from ..services.widget_binding_service import (
     datetime_to_iso_string,
     iso_string_to_datetime,
     normalize_tags,
-    tags_to_string,
 )
 from ..widgets.collapsible_section import CollapsibleSection
 from ..widgets.image_widget import ImageWidget
@@ -436,7 +435,6 @@ class Ui_EditorPanel(object):
                 "setText",
                 "textChanged",
                 to_metadata_converter=normalize_tags,
-                from_metadata_converter=tags_to_string,
             )
         )
 

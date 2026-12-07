@@ -7,9 +7,8 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 from ..models.metadata import ChangeSource, Metadata
 from ..services.config_service import ConfigService
-from ..services.model_detection_service import ModelDetectionService
 from ..services.modelspec_service import ModelSpecService
-from ..services.safetensors_service import SafetensorsService
+from ..services.safetensors_service import SafetensorsService, to_string_metadata
 from ..services.theme_service import ThemeService
 from ..services.utility import (
     data_uri_to_pixmap,
@@ -50,11 +49,12 @@ class MainController(QObject):
         self._theme_service = theme_service
         self._modelspec_service = modelspec_service
         self._current_file = None
-        self._model_detection = ModelDetectionService()
 
         # Hash of the current file's tensor data, once the background check ends
         self._computed_hash = None
         self._hash_running = False
+        # Whether the running hash check reports in the status bar when done
+        self._hash_announced = True
 
         # Whether a save has started and not yet reported success or failure
         self._saving = False
@@ -205,15 +205,19 @@ class MainController(QObject):
 
     # --- Hash check ---
 
-    def _start_hash_check(self):
+    def _start_hash_check(self, announce: bool = True):
+        """Hash the open file in the background. Unless announce is set, keep
+        the status bar's message (such as a save's result) while it runs."""
         if not self._current_file:
             return
         self._hash_running = True
+        self._hash_announced = announce
         self._update_hash_offer()
         self._view.show_progress_bar()
-        self._view.set_status_message(
-            f"Loaded file: {self._current_file}. Checking hash..."
-        )
+        if announce:
+            self._view.set_status_message(
+                f"Loaded file: {self._current_file}. Checking hash..."
+            )
         self._safetensor_service.compute_hash_async(
             self._current_file,
             progress_callback=self._on_hash_progress,
@@ -240,6 +244,8 @@ class MainController(QObject):
         self._computed_hash = file_hash
         self._view.hide_progress_bar()
         self._update_hash_offer()
+        if not self._hash_announced:
+            return
         if self._hash_offered():
             self._view.set_status_message(
                 "The stored hash is missing or does not match the file. "
@@ -345,7 +351,7 @@ class MainController(QObject):
     def _update_model_type(self):
         # Shown only: the model type is detected, never written to the file
         self._view.set_model_type(
-            self._model_detection.detect_model_type(self._model.get_all_data())
+            self._modelspec_service.get_compliance_result().model_category
         )
 
     def _update_non_string_notice(self):
@@ -524,7 +530,8 @@ class MainController(QObject):
     def _on_save_success(self, filepath: str):
         self._saving = False
         self._view.set_status_message(f"Successfully saved to {filepath}", 5000)
-        self._model.mark_saved()
+        # The file now holds every value as a string; so does the session
+        self._model.load_data(to_string_metadata(self._model.get_all_data()))
         self.update_view()
         self._view.set_all_fields_enabled(True)
         self._view.hide_progress_bar()
@@ -535,7 +542,7 @@ class MainController(QObject):
         elif self._computed_hash is None:
             # The save interrupted the hash check: tensor data is unchanged,
             # so check the file that is now open.
-            self._start_hash_check()
+            self._start_hash_check(announce=False)
 
     @Slot(str)
     def _on_save_error(self, error_message: str):
@@ -544,6 +551,10 @@ class MainController(QObject):
         self._view.set_status_message(f"Save failed: {error_message}")
         self._view.set_all_fields_enabled(True)
         self._view.hide_progress_bar()
+
+        if self._computed_hash is None:
+            # The save interrupted the hash check; finish it
+            self._start_hash_check(announce=False)
 
     def shutdown(self):
         self._safetensor_service.shutdown()

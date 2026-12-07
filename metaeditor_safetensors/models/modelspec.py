@@ -265,6 +265,8 @@ class ModelSpec(BaseModel):
     def validate_date_format(cls, v: Optional[str]):
         if v is None:
             return v
+        if not isinstance(v, str):
+            raise ValueError("Date must be in ISO 8601 format (YYYY-MM-DD...)")
         try:
             # allow both date-only and datetime strings
             if v.endswith("Z"):

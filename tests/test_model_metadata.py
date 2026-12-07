@@ -207,28 +207,6 @@ class TestMetadata:
         expected_dirty = {"key1", "key3"}
         assert dirty_fields == expected_dirty
 
-    def test_mark_saved(self, model):
-        """Test marking the model as saved."""
-        model.load_data({"key": "value"})
-        model.set_value("key", "modified")
-        assert model.is_dirty()
-
-        model.mark_saved()
-        assert not model.is_dirty()
-        assert model.get_dirty_fields() == set()
-
-    def test_mark_saved_updates_original_data(self, model):
-        """Test that mark_saved updates the original data reference."""
-        model.load_data({"key": "original"})
-        model.set_value("key", "modified")
-
-        model.mark_saved()
-
-        # Further changes should be detected against the new "saved" state
-        model.set_value("key", "further_modified")
-        assert model.is_dirty()
-        assert model.get_dirty_fields() == {"key"}
-
     def test_add_observer(self, model, observer_tracker):
         """Test adding observers to the model."""
         model.add_observer(observer_tracker.observer)
@@ -282,14 +260,6 @@ class TestMetadata:
 
         model.set_value("key", "value")  # Same value
         assert not observer_tracker.called
-
-    def test_observer_called_on_mark_saved(self, model, observer_tracker):
-        """Test that observers are notified when model is marked as saved."""
-        model.set_value("key", "value")
-        model.add_observer(observer_tracker.observer)
-
-        model.mark_saved()
-        assert observer_tracker.called
 
     def test_multiple_observers(self, model):
         """Test that multiple observers are all notified."""

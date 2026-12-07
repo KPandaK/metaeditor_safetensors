@@ -22,7 +22,7 @@ def metadata_value_as_string(value: Any) -> str:
         return value
     try:
         return json.dumps(value, ensure_ascii=False)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return str(value)
 
 
