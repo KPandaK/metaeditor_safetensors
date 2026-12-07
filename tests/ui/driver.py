@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QKeySequence, QTextDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -104,6 +104,13 @@ class UiDriver:
     @property
     def compliance(self) -> str:
         return str(self.view.status_widget.text()).strip()
+
+    @property
+    def compliance_details(self) -> str:
+        """The compliance tooltip as plain text: what is missing or invalid."""
+        document = QTextDocument()
+        document.setHtml(self.view.status_widget.toolTip())
+        return str(document.toPlainText())
 
     @property
     def status_message(self) -> str:

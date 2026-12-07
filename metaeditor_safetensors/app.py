@@ -32,7 +32,6 @@ class App:
     model: Metadata
     view: MainView
     controller: MainController
-    config_service: ConfigService
     theme_service: ThemeService
 
     def shutdown(self):
@@ -69,7 +68,7 @@ def build_app(qt_app: QApplication, config_path: Optional[Path] = None) -> App:
         modelspec_service,
     )
     controller.run()
-    return App(model, view, controller, config_service, theme_service)
+    return App(model, view, controller, theme_service)
 
 
 def main():
