@@ -28,6 +28,9 @@ def to_string_metadata(metadata: Dict[str, Any]) -> Dict[str, str]:
 
 
 class SafetensorsService:
+    # Bytes of tensor data hashed between progress reports and cancel checks
+    HASH_CHUNK_SIZE = 4 * 1024 * 1024
+
     def __init__(self):
         self._save_worker: Optional[SaveWorker] = None
         self._worker_thread: Optional[QThread] = None
@@ -164,13 +167,12 @@ class SafetensorsService:
             # Skip the header
             f.seek(tensor_data_start)
 
-            # 4MB chunks
-            CHUNK_SIZE = 4 * 1024 * 1024
+            chunk_size = self.HASH_CHUNK_SIZE
             hashed = 0
             last_progress = -1
 
             # Read the tensor data and hash it
-            for chunk in iter(lambda: f.read(CHUNK_SIZE), b""):
+            for chunk in iter(lambda: f.read(chunk_size), b""):
                 if is_cancelled is not None and is_cancelled():
                     return None
                 hasher.update(chunk)
@@ -216,9 +218,6 @@ class SafetensorsService:
         self._hash_thread.started.connect(self._hash_worker.run)
         self._hash_worker.done.connect(self._hash_thread.quit)
         self._hash_thread.start()
-
-    def is_hashing(self) -> bool:
-        return self._hash_thread is not None and self._hash_thread.isRunning()
 
     def cancel_hash(self) -> None:
         """Stop a hash in progress and wait until it no longer holds the file."""

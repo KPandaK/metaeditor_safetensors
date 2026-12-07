@@ -142,3 +142,14 @@ def test_prediction_types_beyond_v_and_epsilon_are_valid():
     _, invalid = ModelSpec.from_raw_metadata({"modelspec.prediction_type": "flow"})
 
     assert invalid == {}
+
+
+def test_non_string_date_is_named_as_invalid():
+    """verifies: PRD-METAEDITOR-R08"""
+    metadata = dict(COMPLETE_IMAGE_MODEL)
+    metadata["modelspec.date"] = 20240101
+
+    result = compliance(metadata)
+
+    assert result.summary != "Validation Error"
+    assert list(result.invalid_fields) == ["modelspec.date"]

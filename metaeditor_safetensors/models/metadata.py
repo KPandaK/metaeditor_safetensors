@@ -64,10 +64,6 @@ class Metadata:
 
         return changed_keys
 
-    def mark_saved(self):
-        self._original_data = copy.deepcopy(self._data)
-        self._notify_observers(source=ChangeSource.PROGRAMMATIC)
-
     def add_observer(self, observer: Callable):
         if observer not in self._observers:
             self._observers.append(observer)

@@ -217,20 +217,7 @@ def iso_string_to_datetime(value: Any) -> QDateTime:
     return NO_DATE
 
 
-def normalize_tags(value: Any) -> str:
-    """Return tags as one comma-separated string."""
-    if isinstance(value, list):
-        tags = [str(tag).strip() for tag in value]
-    elif isinstance(value, str):
-        tags = [tag.strip() for tag in value.split(",")]
-    else:
-        return ""
+def normalize_tags(value: str) -> str:
+    """Return typed tags as one comma-separated string."""
+    tags = (tag.strip() for tag in value.split(","))
     return ", ".join(tag for tag in tags if tag)
-
-
-def tags_to_string(tags: Any) -> str:
-    if isinstance(tags, list):
-        return normalize_tags(tags)
-    elif isinstance(tags, str):
-        return tags
-    return ""

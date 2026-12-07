@@ -9,6 +9,7 @@ would, against model files written by the official safetensors library.
 import json
 import os
 import struct
+import threading
 
 import numpy as np
 import pytest
@@ -190,6 +191,9 @@ def test_untouched_keys_are_kept_and_non_strings_saved_as_json_text(
         "modelspec.tags": '["a", "b"]',
         "modelspec.author": "Me",
     }
+    # The file now holds only strings, so nothing is left to warn about
+    assert app._view.non_string_notice.isHidden()
+    assert not app._model.is_dirty()
     np.testing.assert_array_equal(load_file(path)["weight"], TENSORS["weight"])
 
 
@@ -287,27 +291,66 @@ def test_edited_values_are_saved_as_strings(app, qtbot, make_file):
     np.testing.assert_array_equal(load_file(path)["weight"], TENSORS["weight"])
 
 
+def test_hash_check_runs_in_the_background_and_shows_progress(
+    app, qtbot, make_file, mocker
+):
+    """verifies: PRD-METAEDITOR-R11"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    service = app._safetensor_service
+    service.HASH_CHUNK_SIZE = 256  # 4 KiB of tensor data: 16 steps
+
+    hashing_threads: list = []
+    calculate_hash = service.calculate_hash
+
+    def spy(*args, **kwargs):
+        hashing_threads.append(threading.get_ident())
+        return calculate_hash(*args, **kwargs)
+
+    mocker.patch.object(service, "calculate_hash", side_effect=spy)
+    show_progress = mocker.spy(app._view, "show_progress_bar")
+    set_progress = mocker.spy(app._view, "set_progress_value")
+
+    open_and_check(app, qtbot, path)
+
+    assert hashing_threads
+    assert threading.get_ident() not in hashing_threads
+    show_progress.assert_called()
+    values = [call.args[0] for call in set_progress.call_args_list]
+    assert len([v for v in values if 0 < v < 100]) >= 10
+    assert app._view.ui.progress_bar.isHidden()
+
+
 def test_failed_save_as_keeps_the_open_file(app, qtbot, make_file, mocker, tmp_path):
     """verifies: PRD-METAEDITOR-R04"""
     path = make_file("model.safetensors", {"modelspec.title": "T"})
     open_and_check(app, qtbot, path)
     app._view.ui.title_edit.setText("Changed")
 
-    missing_dir = str(tmp_path / "missing" / "copy.safetensors")
-    mocker.patch.object(QFileDialog, "getSaveFileName", return_value=(missing_dir, ""))
+    target = tmp_path / "copy.safetensors"
+    mocker.patch.object(QFileDialog, "getSaveFileName", return_value=(str(target), ""))
+    # The write fails at its last step, as on a full disk
+    mocker.patch(
+        "metaeditor_safetensors.services.safetensors_service.os.replace",
+        side_effect=OSError("No space left on device"),
+    )
     save_and_wait(app, qtbot, app.on_save_as_requested)
 
-    assert app._current_file == path
-    assert app._model.is_dirty()
     assert "Save failed" in app._view.statusBar().currentMessage()
-    assert not os.path.exists(missing_dir)
+    # The session still points at the old file, and says so after more edits
+    assert app._current_file == path
+    assert app._view.windowTitle().startswith("model.safetensors")
+    app._view.ui.author_edit.setText("Me")
+    assert app._view.windowTitle().startswith("model.safetensors")
+    assert app._model.is_dirty()
+    # Nothing was written at the new path, and the old file is unchanged
+    assert list(tmp_path.iterdir()) == [tmp_path / "model.safetensors"]
     assert file_metadata(path) == {"modelspec.title": "T"}
+    np.testing.assert_array_equal(load_file(path)["weight"], TENSORS["weight"])
 
 
 def test_save_as_moves_to_the_new_file_after_success(
     app, qtbot, make_file, mocker, tmp_path
 ):
-    """verifies: PRD-METAEDITOR-R04"""
     path = make_file("model.safetensors", {"modelspec.title": "T"})
     open_and_check(app, qtbot, path)
     app._view.ui.title_edit.setText("Changed")
