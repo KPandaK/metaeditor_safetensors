@@ -9,7 +9,7 @@
 | metaeditor\_safetensors/layouts/thumbnail\_ui\_layout.py      |       14 |       14 |      0% |      1-22 |
 | metaeditor\_safetensors/models/metadata.py                    |       53 |        1 |     98% |        41 |
 | metaeditor\_safetensors/models/settings.py                    |       11 |        0 |    100% |           |
-| metaeditor\_safetensors/models/theme.py                       |       75 |        0 |    100% |           |
+| metaeditor\_safetensors/models/theme.py                       |       73 |        0 |    100% |           |
 | metaeditor\_safetensors/services/config\_service.py           |       74 |        1 |     99% |        22 |
 | metaeditor\_safetensors/services/model\_detection\_service.py |       72 |        6 |     92% |51-55, 100-101, 127 |
 | metaeditor\_safetensors/services/safetensors\_service.py      |      130 |        9 |     93% |119, 138-141, 150, 185, 214-215 |
@@ -20,7 +20,7 @@
 | metaeditor\_safetensors/views/main\_view.py                   |      176 |      176 |      0% |     1-265 |
 | metaeditor\_safetensors/views/settings\_dialog.py             |      165 |      165 |      0% |     1-303 |
 | metaeditor\_safetensors/views/thumbnail\_dialog.py            |       18 |       18 |      0% |      1-31 |
-|                                                     **TOTAL** | **1524** |  **872** | **43%** |           |
+| **TOTAL**                                                     | **1522** |  **872** | **43%** |           |
 
 
 ## Setup coverage badge
