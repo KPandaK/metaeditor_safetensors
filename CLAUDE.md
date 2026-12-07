@@ -1,12 +1,12 @@
 # MetaEditor Safetensors
 
-**The goal:** A lightweight desktop GUI for inspecting and editing the metadata in `.safetensors` model files, following the Stability AI ModelSpec.
+**The goal:** model creators give their `.safetensors` model files complete, correct metadata, ModelSpec first plus their own custom fields, without ever putting the model at risk.
 
 Every rule here serves this goal; where none fits a case, do what serves it best. The product brief says it in full.
 
 ## Getting started
 
-The harness was adopted on 2026-12-07 into a codebase that already works; there are no briefs yet. In a planning session: write the product brief from `docs/briefs/templates/product.md`, restate its goal above, and record the existing choice of stack as an ADR. Then backfill briefs for what is already built, a capability at a time, starting where work is planned next, and add `verifies:` citations to the tests that cover them. Delete this section once the product brief and the stack ADR are accepted.
+The harness was adopted on 2026-12-07 into a codebase that already works. The product brief (`PRD-METAEDITOR`) and the stack (ADR 0003) are written; the flow briefs are not. In a planning session, write a flow brief for each flow the product brief lists, starting where work is planned next, and add `verifies:` citations to the tests that cover it. Delete this section once every listed flow has a brief.
 
 ## How we work
 
