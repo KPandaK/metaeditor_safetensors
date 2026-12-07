@@ -12,9 +12,8 @@ from typing import (
     get_type_hints,
 )
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from ..services.model_detection_service import ModelDetectionService
 from ..services.utility import ModelType
 
 
@@ -50,6 +49,7 @@ class ComplianceResult(BaseModel):
     level: ComplianceLevel
     missing_must_fields: List[str]
     missing_should_fields: List[str]
+    invalid_fields: Dict[str, str] = {}
     present_fields: Set[str]
     model_category: ModelType
     summary: str
@@ -139,7 +139,7 @@ class ModelSpec(BaseModel):
     ] = Field(
         None,
         alias="modelspec.prediction_type",
-        description="Prediction type: epsilon or v_prediction",
+        description="Prediction type, e.g. v or epsilon",
     )
     timestep_range: Annotated[
         Optional[str], FieldMeta(FieldRequirement.CAN, FieldCategory.IMAGE_GENERATION)
@@ -190,7 +190,8 @@ class ModelSpec(BaseModel):
         description="Data format (e.g., fp16, gptq-4bit)",
     )
     format_type: Annotated[
-        Optional[str], FieldMeta(FieldRequirement.CAN, FieldCategory.TEXT_PREDICTION)
+        Optional[str],
+        FieldMeta(FieldRequirement.SHOULD, FieldCategory.TEXT_PREDICTION),
     ] = Field(
         None,
         alias="modelspec.format_type",
@@ -233,13 +234,6 @@ class ModelSpec(BaseModel):
                 raise ValueError(
                     "Resolution must be in format WIDTHxHEIGHT (e.g., 512x512)"
                 )
-        return v
-
-    @field_validator("prediction_type")
-    @classmethod
-    def validate_prediction_type(cls, v):
-        if v is not None and v not in ["v", "epsilon"]:
-            raise ValueError('Prediction type must be "v" or "epsilon"')
         return v
 
     @field_validator("timestep_range")
@@ -288,62 +282,49 @@ class ModelSpec(BaseModel):
             if field_info.description
         }
 
-    # TODO: Can we implement this as a bitfield so that we can check for multiple categories at the same time?
-    # Category should also be specified, not queried.
-    # def get_required_fields(self, requirement: FieldRequirement) -> List[str]:
-    # Map ModelType to FieldCategory for filtering
-    # category_to_field_category = {
-    #     ModelType.IMAGE_GENERATION: FieldCategory.IMAGE_GENERATION,
-    #     ModelType.TEXT_PREDICTION: FieldCategory.TEXT_PREDICTION,
-    #     ModelType.UNKNOWN: None,  # Include all categories for unknown models
-    # }
-    # relevant_field_category = category_to_field_category.get(category)
+    @classmethod
+    def get_required_fields(
+        cls, requirement: FieldRequirement, category: ModelType
+    ) -> List[str]:
+        """Metadata keys at this requirement level for this model type.
 
-    # # Get fields by requirement level from Annotated type metadata
-    # field_list = []
-    # type_hints = get_type_hints(self.__class__, include_extras=True)
-    # model_fields = type(self).model_fields
+        Follows ModelSpec 1.0.1: fields for one model type count only when
+        that type is detected.
+        """
+        relevant_category = {
+            ModelType.IMAGE_GENERATION: FieldCategory.IMAGE_GENERATION,
+            ModelType.TEXT_PREDICTION: FieldCategory.TEXT_PREDICTION,
+        }.get(category)
 
-    # for field_name, field_type in type_hints.items():
-    #     # Skip non-field attributes
-    #     if field_name not in model_fields:
-    #         continue
+        field_list = []
+        type_hints = get_type_hints(cls, include_extras=True)
+        model_fields = cls.model_fields
 
-    #     # Extract metadata from Annotated types
-    #     if get_origin(field_type) is Annotated:
-    #         args = get_args(field_type)
-    #         # Look for FieldMeta in the annotation metadata
-    #         for arg in args[1:]:  # Skip the actual type, check metadata
-    #             if isinstance(arg, FieldMeta):
-    #                 field_meta = arg
-    #                 if field_meta.requirement == requirement:
-    #                     # Check category-specific fields
-    #                     if (
-    #                         field_meta.category == FieldCategory.GENERAL
-    #                         or field_meta.category == relevant_field_category
-    #                         or relevant_field_category
-    #                         is None  # Include all for unknown models
-    #                     ):
-    #                         # Get the alias from the field info
-    #                         field_info = model_fields[field_name]
-    #                         alias = field_info.alias or f"modelspec.{field_name}"
-    #                         field_list.append(alias)
-    #                 break
+        for field_name, field_type in type_hints.items():
+            if (
+                field_name not in model_fields
+                or get_origin(field_type) is not Annotated
+            ):
+                continue
+            for arg in get_args(field_type)[1:]:
+                if isinstance(arg, FieldMeta):
+                    if arg.requirement == requirement and (
+                        arg.category == FieldCategory.GENERAL
+                        or arg.category == relevant_category
+                    ):
+                        alias = model_fields[field_name].alias
+                        field_list.append(alias or f"modelspec.{field_name}")
+                    break
 
-    # # Add category-specific MUST fields for special cases
-    # if requirement == FieldRequirement.MUST:
-    #     if category == ModelType.IMAGE_GENERATION:
-    #         # Resolution is MUST for image generation models
-    #         if "modelspec.resolution" not in field_list:
-    #             field_list.append("modelspec.resolution")
-    #     elif category == ModelType.TEXT_PREDICTION:
-    #         # Data format is MUST for text prediction models
-    #         if "modelspec.data_format" not in field_list:
-    #             field_list.append("modelspec.data_format")
+        # Fields the ModelSpec requires only for one model type
+        if requirement == FieldRequirement.MUST:
+            if category == ModelType.IMAGE_GENERATION:
+                field_list.append("modelspec.resolution")
+            elif category == ModelType.TEXT_PREDICTION:
+                field_list.append("modelspec.data_format")
 
-    # return field_list
+        return field_list
 
-    # TODO: The way that compliance is determined should be updated - this seems kind of gross
     def get_present_fields(self) -> Set[str]:
         present = set()
         fields = type(self).model_fields.items()
@@ -355,99 +336,116 @@ class ModelSpec(BaseModel):
                 present.add(key)
         return present
 
-    # def analyze_compliance(self) -> ComplianceResult:
-    #     present_fields = self.get_present_fields()
+    def analyze_compliance(
+        self,
+        category: ModelType = ModelType.UNKNOWN,
+        invalid_fields: Optional[Dict[str, str]] = None,
+    ) -> ComplianceResult:
+        invalid = dict(invalid_fields or {})
+        present_fields = self.get_present_fields()
 
-    #     # Get required fields
-    #     must_fields = self.get_required_fields(FieldRequirement.MUST)
-    #     should_fields = self.get_required_fields(FieldRequirement.SHOULD)
+        must_fields = self.get_required_fields(FieldRequirement.MUST, category)
+        should_fields = self.get_required_fields(FieldRequirement.SHOULD, category)
 
-    #     # Check for missing fields
-    #     missing_must = [f for f in must_fields if f not in present_fields]
-    #     missing_should = [f for f in should_fields if f not in present_fields]
+        def missing(fields: List[str]) -> List[str]:
+            return [f for f in fields if f not in present_fields and f not in invalid]
 
-    #     # Determine compliance level
-    #     if not missing_must:
-    #         level = ComplianceLevel.COMPLIANT
-    #     elif len(missing_must) < len(must_fields):
-    #         level = ComplianceLevel.PARTIAL
-    #     else:
-    #         level = ComplianceLevel.NON_COMPLIANT
+        missing_must = missing(must_fields)
+        missing_should = missing(should_fields)
+        failing_must = [f for f in must_fields if f not in present_fields]
 
-    #     # Generate summary and details
-    #     summary, details = self._generate_summary_and_details(
-    #         level, missing_must, missing_should, present_fields, category
-    #     )
+        # Determine compliance level from the required fields
+        if not failing_must:
+            level = ComplianceLevel.COMPLIANT
+        elif len(failing_must) < len(must_fields):
+            level = ComplianceLevel.PARTIAL
+        else:
+            level = ComplianceLevel.NON_COMPLIANT
 
-    #     return ComplianceResult(
-    #         level=level,
-    #         missing_must_fields=missing_must,
-    #         missing_should_fields=missing_should,
-    #         present_fields=present_fields,
-    #         model_category=category,
-    #         summary=summary,
-    #         details=details,
-    #     )
+        summary, details = self._generate_summary_and_details(
+            level, failing_must, missing_must, missing_should, invalid, present_fields
+        )
+
+        return ComplianceResult(
+            level=level,
+            missing_must_fields=missing_must,
+            missing_should_fields=missing_should,
+            invalid_fields=invalid,
+            present_fields=present_fields,
+            model_category=category,
+            summary=summary,
+            details=details,
+        )
 
     def _generate_summary_and_details(
         self,
         level: ComplianceLevel,
+        failing_must: List[str],
         missing_must: List[str],
         missing_should: List[str],
+        invalid: Dict[str, str],
         present: Set[str],
-        category: ModelType,
     ) -> tuple[str, List[str]]:
-        """Generate human-readable summary and details."""
+        """Generate a summary and details naming every field to fix."""
         details = []
 
-        # Status summary
         if level == ComplianceLevel.COMPLIANT:
             summary = "ModelSpec Compliant"
             details.append("All required fields are present.")
         elif level == ComplianceLevel.PARTIAL:
-            summary = f"Partially Compliant ({len(missing_must)} missing)"
-            details.append(f"Missing {len(missing_must)} required field(s).")
+            summary = f"Partially Compliant ({len(failing_must)} to fix)"
+            details.append(f"{len(failing_must)} required field(s) to fix.")
         else:
-            summary = f"Non-Compliant ({len(missing_must)} missing)"
+            summary = f"Non-Compliant ({len(failing_must)} to fix)"
             details.append("Missing critical required fields.")
 
-        # Category information
-        if category != ModelType.UNKNOWN:
-            category_name = category.value.replace("_", " ").title()
-            details.append(f"Detected: {category_name} model")
+        def name(field: str) -> str:
+            return field.replace("modelspec.", "")
 
-        # Missing MUST fields
         if missing_must:
             details.append("Missing required fields:")
-            for field in missing_must:
-                field_name = field.replace("modelspec.", "")
-                details.append(f"  • {field_name}")
+            details.extend(f"  • {name(f)}" for f in missing_must)
 
-        # Missing SHOULD fields (only show if not too many issues)
-        if missing_should and len(missing_must) <= 2:
+        if invalid:
+            details.append("Invalid fields:")
+            details.extend(f"  • {name(f)}: {msg}" for f, msg in invalid.items())
+
+        if missing_should:
             details.append("Missing recommended fields:")
-            for field in missing_should[:3]:  # Limit to first 3
-                field_name = field.replace("modelspec.", "")
-                details.append(f"  • {field_name}")
-            if len(missing_should) > 3:
-                details.append(f"  • ... and {len(missing_should) - 3} more")
+            details.extend(f"  • {name(f)}" for f in missing_should)
 
-        # Present fields count
         details.append(f"Present: {len(present)} ModelSpec field(s)")
 
         return summary, details
 
-    # TODO:  If we only extract raw metadata, how are non-modelspec.* fields handled? Especially when we save the safetensors file again.
     @classmethod
-    def from_raw_metadata(cls, metadata: Dict[str, Any]) -> "ModelSpec":
-        # Extract only ModelSpec fields
+    def from_raw_metadata(
+        cls, metadata: Dict[str, Any]
+    ) -> tuple["ModelSpec", Dict[str, str]]:
+        """Build a ModelSpec from the metadata's ModelSpec fields.
+
+        Returns it with the fields whose values are invalid, keyed by metadata
+        key with the reason; those fields are left out of the ModelSpec.
+        """
         modelspec_data = {
             key: value
             for key, value in metadata.items()
             if key.startswith("modelspec.")
         }
+        invalid: Dict[str, str] = {}
 
-        try:
-            return cls(**modelspec_data)
-        except Exception as exc:
-            raise ValueError(f"Invalid ModelSpec data: {exc}") from exc
+        while True:
+            try:
+                return cls(**modelspec_data), invalid
+            except ValidationError as exc:
+                bad = {}
+                for error in exc.errors():
+                    loc = error.get("loc") or ("",)
+                    key = str(loc[0])
+                    if key in modelspec_data:
+                        bad[key] = error["msg"].removeprefix("Value error, ")
+                if not bad:
+                    raise ValueError(f"Invalid ModelSpec data: {exc}") from exc
+                invalid.update(bad)
+                for key in bad:
+                    del modelspec_data[key]

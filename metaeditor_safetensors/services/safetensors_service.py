@@ -7,15 +7,32 @@ from typing import Any, Callable, Dict, Optional
 
 from PySide6.QtCore import QThread
 
+from .hash_worker import HashWorker
 from .save_worker import SaveWorker
+from .utility import metadata_value_as_string, non_string_keys
 
 logger = logging.getLogger(__name__)
+
+
+def to_string_metadata(metadata: Dict[str, Any]) -> Dict[str, str]:
+    """Return the metadata with every value as a string.
+
+    A model file's metadata maps strings to strings; a value of another type
+    (for example from a file another tool wrote) is written as its JSON text.
+    """
+    for key in non_string_keys(metadata):
+        logger.warning("Writing non-string metadata value for %s as text", key)
+    return {
+        str(key): metadata_value_as_string(value) for key, value in metadata.items()
+    }
 
 
 class SafetensorsService:
     def __init__(self):
         self._save_worker: Optional[SaveWorker] = None
         self._worker_thread: Optional[QThread] = None
+        self._hash_worker: Optional[HashWorker] = None
+        self._hash_thread: Optional[QThread] = None
 
     def read_metadata(self, filepath: str) -> Dict[str, Any]:
         try:
@@ -34,24 +51,9 @@ class SafetensorsService:
 
                 header_json = json.loads(header_bytes.decode("utf-8"))
 
-                # Extract and return the metadata dictionary
+                # Return the metadata exactly as stored: opening a file never
+                # changes it.
                 metadata = header_json.get("__metadata__", {})
-
-            # Compute and add the file hash to the metadata
-            try:
-                file_hash = self._calculate_hash(filepath)
-                # Compare with existing hash if present
-                if "modelspec.hash_sha256" in metadata:
-                    existing_hash = metadata["modelspec.hash_sha256"]
-                    if existing_hash != file_hash:
-                        logger.warning(
-                            "Hash mismatch: existing %s vs computed %s",
-                            existing_hash,
-                            file_hash,
-                        )
-                metadata["modelspec.hash_sha256"] = file_hash
-            except Exception as hash_error:
-                logger.warning("Could not compute hash for file: %s", hash_error)
 
             return dict(metadata)
 
@@ -85,8 +87,8 @@ class SafetensorsService:
                 header_bytes = f_in.read(header_len)
                 header_json = json.loads(header_bytes.decode("utf-8"))
 
-                # Update the metadata
-                header_json["__metadata__"] = metadata
+                # Update the metadata; every value is written as a string
+                header_json["__metadata__"] = to_string_metadata(metadata)
 
                 # Use compact JSON formatting to match typical safetensors format
                 new_header_bytes = json.dumps(
@@ -140,7 +142,13 @@ class SafetensorsService:
                 except OSError:
                     pass
 
-    def _calculate_hash(self, filepath: str) -> str:
+    def calculate_hash(
+        self,
+        filepath: str,
+        progress_callback: Optional[Callable[[int], None]] = None,
+        is_cancelled: Optional[Callable[[], bool]] = None,
+    ) -> Optional[str]:
+        """Return the hash of the file's tensor data, or None if cancelled."""
         hasher = hashlib.sha256()
 
         with open(filepath, "rb") as f:
@@ -150,19 +158,77 @@ class SafetensorsService:
                 raise ValueError("Invalid safetensors file.")
 
             header_len = struct.unpack("<Q", header_len_bytes)[0]
+            tensor_data_start = 8 + header_len
+            total = max(os.path.getsize(filepath) - tensor_data_start, 0)
 
             # Skip the header
-            f.seek(8 + header_len)
+            f.seek(tensor_data_start)
 
             # 4MB chunks
             CHUNK_SIZE = 4 * 1024 * 1024
+            hashed = 0
+            last_progress = -1
 
             # Read the tensor data and hash it
             for chunk in iter(lambda: f.read(CHUNK_SIZE), b""):
+                if is_cancelled is not None and is_cancelled():
+                    return None
                 hasher.update(chunk)
+                hashed += len(chunk)
+                if progress_callback is not None and total > 0:
+                    progress = min(int(hashed * 100 / total), 100)
+                    if progress != last_progress:
+                        last_progress = progress
+                        progress_callback(progress)
 
-            # Return hash in ModelSpec format (0x prefix + lowercase hex)
-            return f"0x{hasher.hexdigest().lower()}"
+        if progress_callback is not None:
+            progress_callback(100)
+
+        # Return hash in ModelSpec format (0x prefix + lowercase hex)
+        return f"0x{hasher.hexdigest().lower()}"
+
+    @staticmethod
+    def hashes_match(stored: Any, computed: str) -> bool:
+        """Whether a stored hash is the computed one, in ModelSpec format."""
+        return isinstance(stored, str) and stored == computed
+
+    def compute_hash_async(
+        self,
+        filepath: str,
+        progress_callback: Optional[Callable[[int], None]] = None,
+        success_callback: Optional[Callable[[str, str], None]] = None,
+        error_callback: Optional[Callable[[str, str], None]] = None,
+    ) -> None:
+        """Hash the file on a worker thread, cancelling any hash in progress."""
+        self.cancel_hash()
+
+        self._hash_worker = HashWorker(self, filepath)
+        self._hash_thread = QThread()
+        self._hash_worker.moveToThread(self._hash_thread)
+
+        if progress_callback:
+            self._hash_worker.progress.connect(progress_callback)
+        if success_callback:
+            self._hash_worker.finished.connect(success_callback)
+        if error_callback:
+            self._hash_worker.error.connect(error_callback)
+
+        self._hash_thread.started.connect(self._hash_worker.run)
+        self._hash_worker.done.connect(self._hash_thread.quit)
+        self._hash_thread.start()
+
+    def is_hashing(self) -> bool:
+        return self._hash_thread is not None and self._hash_thread.isRunning()
+
+    def cancel_hash(self) -> None:
+        """Stop a hash in progress and wait until it no longer holds the file."""
+        if self._hash_worker is not None:
+            self._hash_worker.cancel()
+        if self._hash_thread is not None:
+            self._hash_thread.quit()
+            self._hash_thread.wait()
+        self._hash_thread = None
+        self._hash_worker = None
 
     def write_metadata_async(
         self,
@@ -210,6 +276,7 @@ class SafetensorsService:
         self._save_worker = None
 
     def shutdown(self):
+        self.cancel_hash()
         if self._worker_thread and self._worker_thread.isRunning():
             self._worker_thread.quit()
             self._worker_thread.wait(5000)  # Wait up to 5 seconds

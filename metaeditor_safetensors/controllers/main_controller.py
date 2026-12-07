@@ -1,18 +1,21 @@
 import logging
 import os
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from PySide6.QtCore import QObject, Slot
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 from ..models.metadata import ChangeSource, Metadata
-from ..models.modelspec import ModelSpec
 from ..services.config_service import ConfigService
 from ..services.model_detection_service import ModelDetectionService
 from ..services.modelspec_service import ModelSpecService
 from ..services.safetensors_service import SafetensorsService
 from ..services.theme_service import ThemeService
-from ..services.utility import ModelType, data_uri_to_pixmap, filepath_to_data_uri
+from ..services.utility import (
+    data_uri_to_pixmap,
+    filepath_to_data_uri,
+    non_string_keys,
+)
 from ..services.widget_binding_service import WidgetBindingService
 from ..views.about_dialog import AboutDialog
 from ..views.main_view import MainView
@@ -21,10 +24,14 @@ from ..views.thumbnail_dialog import ThumbnailDialog
 
 logger = logging.getLogger(__name__)
 
+HASH_KEY = "modelspec.hash_sha256"
+
 
 class MainController(QObject):
     # Type annotations for instance attributes
     _current_file: Optional[str]
+    _computed_hash: Optional[str]
+    _after_save: Optional[Callable[[], object]]
 
     def __init__(
         self,
@@ -43,6 +50,17 @@ class MainController(QObject):
         self._theme_service = theme_service
         self._modelspec_service = modelspec_service
         self._current_file = None
+        self._model_detection = ModelDetectionService()
+
+        # Hash of the current file's tensor data, once the background check ends
+        self._computed_hash = None
+        self._hash_running = False
+
+        # Whether a save has started and not yet reported success or failure
+        self._saving = False
+
+        # What to do once a save the user chose in the unsaved-changes prompt ends
+        self._after_save = None
 
         # Register for recent files changes
         self._config_service.add_recent_files_observer(self._on_recent_files_changed)
@@ -83,6 +101,9 @@ class MainController(QObject):
         self._view.clear_thumbnail_requested.connect(self.on_clear_thumbnail_requested)
         self._view.view_thumbnail_requested.connect(self.on_view_thumbnail_requested)
 
+        self._view.set_hash_requested.connect(self.on_set_hash_requested)
+        self._view.set_close_guard(self.can_close)
+
     def run(self):
         self._view.show()
         self._view.set_all_fields_enabled(False)
@@ -99,55 +120,12 @@ class MainController(QObject):
             "Safetensors Files (*.safetensors);;All Files (*)",
         )
         if filepath:
-            self._load_file(filepath)
+            self._open_file(filepath)
 
     @Slot(str)
     def on_file_dropped(self, filepath: str):
         if filepath:
-            self._load_file(filepath)
-
-    def _load_file(self, filepath: str):
-        self._current_file = filepath
-        try:
-            self._view.set_status_message(f"Reading metadata from {filepath}...")
-            metadata = self._safetensor_service.read_metadata(filepath)
-            self._model.load_data(metadata)
-
-            # Auto-detect model type
-            self._initialize_model_type()
-
-            self.update_view()
-            self._view.set_status_message(f"Loaded file: {filepath}", 5000)
-
-            # Add to recent files
-            self._config_service.add_recent_file(filepath)
-
-        except Exception as e:
-            self._view.set_status_message(f"Error loading file: {e}")
-            self._current_file = None
-            self._model.load_data({})
-            self.update_view()
-
-    def _initialize_model_type(self):
-        # Check if model type is already set
-        model_type = self._model.get_value("metaeditor.model_type")
-        if model_type:
-            # Model type already exists, don't override user's choice
-            return
-
-        # Use model detection service to make a best guess
-        detection_service = ModelDetectionService()
-
-        # Try to detect based on existing metadata fields
-        detected_type = detection_service.detect_model_type(self._model.get_all_data())
-
-        # Set the model type as a programmatic change (not user change)
-        self._model.set_value(
-            "metaeditor.model_type",
-            detected_type.value,
-            source=ChangeSource.PROGRAMMATIC,
-        )
-        logger.info(f"Auto-detected model type: {detected_type.value}")
+            self._open_file(filepath)
 
     @Slot(str)
     def on_recent_file_triggered(self, filepath: str):
@@ -158,7 +136,145 @@ class MainController(QObject):
             self._config_service.remove_recent_file(filepath)
             return
 
-        self._load_file(filepath)
+        self._open_file(filepath)
+
+    def _open_file(self, filepath: str):
+        if self._confirm_unsaved_changes(lambda: self._load_file(filepath)):
+            self._load_file(filepath)
+
+    def _load_file(self, filepath: str):
+        self._cancel_hash_check()
+        self._computed_hash = None
+        self._current_file = filepath
+        try:
+            self._view.set_status_message(f"Reading metadata from {filepath}...")
+            metadata = self._safetensor_service.read_metadata(filepath)
+            self._model.load_data(metadata)
+
+            self.update_view()
+
+            # Add to recent files
+            self._config_service.add_recent_file(filepath)
+
+            self._start_hash_check()
+
+        except Exception as e:
+            self._view.set_status_message(f"Error loading file: {e}")
+            self._current_file = None
+            self._model.load_data({})
+            self.update_view()
+
+    # --- Unsaved changes ---
+
+    def _ask_unsaved_changes(self) -> QMessageBox.StandardButton:
+        return QMessageBox.question(
+            self._view,
+            "Unsaved Changes",
+            "The metadata has unsaved changes. Save them first?",
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+
+    def _confirm_unsaved_changes(self, after_save: Callable[[], object]) -> bool:
+        """Whether to go on now with something that would lose unsaved changes.
+
+        Asks the user when there are any. If they choose to save, returns
+        False and calls after_save once the save has succeeded.
+        """
+        if self._saving:
+            self._view.set_status_message("Please wait for the save to finish.")
+            return False
+
+        if not self._model.is_dirty():
+            return True
+
+        choice = self._ask_unsaved_changes()
+        if choice == QMessageBox.StandardButton.Discard:
+            return True
+        if choice == QMessageBox.StandardButton.Save:
+            self._after_save = after_save
+            if not self._save_current_file():
+                self._after_save = None
+        return False
+
+    def can_close(self) -> bool:
+        """Whether the window may close now; asks first about unsaved changes."""
+        return self._confirm_unsaved_changes(self._view.close)
+
+    # --- Hash check ---
+
+    def _start_hash_check(self):
+        if not self._current_file:
+            return
+        self._hash_running = True
+        self._update_hash_offer()
+        self._view.show_progress_bar()
+        self._view.set_status_message(
+            f"Loaded file: {self._current_file}. Checking hash..."
+        )
+        self._safetensor_service.compute_hash_async(
+            self._current_file,
+            progress_callback=self._on_hash_progress,
+            success_callback=self._on_hash_finished,
+            error_callback=self._on_hash_error,
+        )
+
+    def _cancel_hash_check(self):
+        if self._hash_running:
+            self._hash_running = False
+            self._view.hide_progress_bar()
+        self._safetensor_service.cancel_hash()
+
+    @Slot(int)
+    def _on_hash_progress(self, progress: int):
+        if self._hash_running:
+            self._view.set_progress_value(progress)
+
+    @Slot(str, str)
+    def _on_hash_finished(self, filepath: str, file_hash: str):
+        if not self._hash_running or filepath != self._current_file:
+            return
+        self._hash_running = False
+        self._computed_hash = file_hash
+        self._view.hide_progress_bar()
+        self._update_hash_offer()
+        if self._hash_offered():
+            self._view.set_status_message(
+                "The stored hash is missing or does not match the file. "
+                "Use Set Hash to store the correct one."
+            )
+        else:
+            self._view.set_status_message(f"Loaded file: {filepath}", 5000)
+
+    @Slot(str, str)
+    def _on_hash_error(self, filepath: str, error_message: str):
+        if not self._hash_running or filepath != self._current_file:
+            return
+        self._hash_running = False
+        self._view.hide_progress_bar()
+        self._view.set_status_message(f"Could not check the hash: {error_message}")
+
+    def _hash_offered(self) -> bool:
+        return self._computed_hash is not None and not (
+            self._safetensor_service.hashes_match(
+                self._model.get_value(HASH_KEY, None), self._computed_hash
+            )
+        )
+
+    def _update_hash_offer(self):
+        self._view.show_hash_offer(
+            self._computed_hash if self._hash_offered() else None
+        )
+
+    @Slot()
+    def on_set_hash_requested(self):
+        if self._hash_offered():
+            self._model.set_value(
+                HASH_KEY, self._computed_hash, source=ChangeSource.PROGRAMMATIC
+            )
+            self._view.set_status_message("Hash set. Save to store it.", 5000)
 
     @Slot()
     def on_clear_recent_requested(self):
@@ -209,6 +325,9 @@ class MainController(QObject):
         self, field=None, source=ChangeSource.PROGRAMMATIC, source_widget=None
     ):
         self._update_window_title()
+        self._update_hash_offer()
+        self._update_model_type()
+        self._update_non_string_notice()
 
         # Update widgets based on change source and field
         binding_service = WidgetBindingService()
@@ -222,6 +341,15 @@ class MainController(QObject):
             elif source == ChangeSource.PROGRAMMATIC:
                 # Programmatic change - update all widgets for this field (no exclusion needed)
                 binding_service.update_widget_from_metadata(field)
+
+    def _update_model_type(self):
+        # Shown only: the model type is detected, never written to the file
+        self._view.set_model_type(
+            self._model_detection.detect_model_type(self._model.get_all_data())
+        )
+
+    def _update_non_string_notice(self):
+        self._view.show_non_string_notice(non_string_keys(self._model.get_all_data()))
 
     def _update_window_title(self):
         is_dirty = self._model.is_dirty()
@@ -313,66 +441,26 @@ class MainController(QObject):
             self._view.set_status_message("No changes to save.")
             return
 
+        self._save_current_file()
+
+    def _save_current_file(self) -> bool:
+        if not self._current_file:
+            return False
+        return self._start_save(self._current_file, None, self._on_save_success)
+
+    def _start_save(
+        self,
+        filepath: str,
+        source_filepath: Optional[str],
+        success_callback: Callable[[str], None],
+    ) -> bool:
         # Prevent multiple save operations
         if self._safetensor_service.is_saving():
             self._view.set_status_message("Save operation already in progress.")
-            return
+            return False
 
-        # Disable UI elements during save
-        self._view.set_all_fields_enabled(False)
-        self._view.show_progress_bar()
-        self._view.set_status_message(f"Saving {self._current_file}...")
-
-        # Start async save operation
-        success = self._safetensor_service.write_metadata_async(
-            filepath=self._current_file,
-            metadata=self._model.get_all_data(),
-            progress_callback=self._on_save_progress,
-            success_callback=self._on_save_success,
-            error_callback=self._on_save_error,
-        )
-
-        if not success:
-            self._view.set_status_message("Save operation already in progress.")
-            self._view.set_all_fields_enabled(True)
-            self._view.hide_progress_bar()
-
-    @Slot()
-    def on_save_as_requested(self):
-        if not self._model.get_all_data():
-            self._view.set_status_message("Please open a file first.")
-            return
-
-        # Get the directory of current file (if any) for initial dialog location
-        initial_dir = ""
-        if self._current_file:
-            initial_dir = os.path.dirname(self._current_file)
-
-        # Show save file dialog
-        filepath, _ = QFileDialog.getSaveFileName(
-            self._view,
-            "Save As",
-            initial_dir,
-            "Safetensors Files (*.safetensors);;All Files (*)",
-        )
-
-        if not filepath:
-            return  # User cancelled dialog
-
-        # Ensure file has .safetensors extension
-        if not filepath.lower().endswith(".safetensors"):
-            filepath += ".safetensors"
-
-        # Prevent multiple save operations
-        if self._safetensor_service.is_saving():
-            self._view.set_status_message("Save operation already in progress.")
-            return
-
-        # Store the original file path as source for Save As operation
-        source_file = self._current_file
-
-        # Update current file path to new location
-        self._current_file = filepath
+        # The hash check holds the file open, which would block replacing it
+        self._cancel_hash_check()
 
         # Disable UI elements during save
         self._view.set_all_fields_enabled(False)
@@ -384,33 +472,75 @@ class MainController(QObject):
             filepath=filepath,
             metadata=self._model.get_all_data(),
             progress_callback=self._on_save_progress,
-            success_callback=self._on_save_as_success,
+            success_callback=success_callback,
             error_callback=self._on_save_error,
-            source_filepath=source_file,
+            source_filepath=source_filepath,
         )
 
         if not success:
             self._view.set_status_message("Save operation already in progress.")
             self._view.set_all_fields_enabled(True)
             self._view.hide_progress_bar()
+        self._saving = success
+        return success
 
+    @Slot()
+    def on_save_as_requested(self):
+        if not self._current_file:
+            self._view.set_status_message("Please open a file first.")
+            return
+
+        # Show save file dialog in the current file's directory
+        filepath, _ = QFileDialog.getSaveFileName(
+            self._view,
+            "Save As",
+            os.path.dirname(self._current_file),
+            "Safetensors Files (*.safetensors);;All Files (*)",
+        )
+
+        if not filepath:
+            return  # User cancelled dialog
+
+        # Ensure file has .safetensors extension
+        if not filepath.lower().endswith(".safetensors"):
+            filepath += ".safetensors"
+
+        # The session moves to the new file only once it has been written
+        self._start_save(filepath, self._current_file, self._on_save_as_success)
+
+    @Slot(str)
     def _on_save_as_success(self, filepath: str):
+        self._current_file = filepath
         self._on_save_success(filepath)
 
         # Add new file to recent files
         self._config_service.add_recent_file(filepath)
 
+    @Slot(int)
     def _on_save_progress(self, progress: int):
         self._view.set_progress_value(progress)
 
+    @Slot(str)
     def _on_save_success(self, filepath: str):
+        self._saving = False
         self._view.set_status_message(f"Successfully saved to {filepath}", 5000)
         self._model.mark_saved()
         self.update_view()
         self._view.set_all_fields_enabled(True)
         self._view.hide_progress_bar()
 
+        after_save, self._after_save = self._after_save, None
+        if after_save is not None:
+            after_save()
+        elif self._computed_hash is None:
+            # The save interrupted the hash check: tensor data is unchanged,
+            # so check the file that is now open.
+            self._start_hash_check()
+
+    @Slot(str)
     def _on_save_error(self, error_message: str):
+        self._saving = False
+        self._after_save = None
         self._view.set_status_message(f"Save failed: {error_message}")
         self._view.set_all_fields_enabled(True)
         self._view.hide_progress_bar()
@@ -423,8 +553,7 @@ class MainController(QObject):
 
     @Slot()
     def on_exit_requested(self):
-        # TODO: Check for unsaved changes before exiting
-        self.shutdown()
+        # Closing the window asks about unsaved changes first (can_close)
         self._view.close()
 
     def update_view(self):
@@ -443,6 +572,8 @@ class MainController(QObject):
 
         binding_service = WidgetBindingService()
         binding_service.initialize_widgets_from_metadata()
+        self._update_model_type()
+        self._update_non_string_notice()
 
         # Enable fields only if a file is loaded
         self._view.set_all_fields_enabled(self._current_file is not None)
