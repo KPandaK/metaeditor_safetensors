@@ -1,6 +1,6 @@
 # 0003: Build a Python desktop app with PySide6, managed with Poetry
 
-- Status: accepted
+- Status: superseded by 0004
 - Date: 2026-12-07
 - Related briefs: PRD-METAEDITOR
 

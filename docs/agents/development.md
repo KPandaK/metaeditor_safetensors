@@ -4,7 +4,7 @@ Read this before setting up a checkout, running the app or tests, or when a buil
 
 ## Setup
 
-- Python 3.10 to 3.12, Poetry, and `just` (`winget install casey.just` on Windows).
+- Python 3.14, Poetry, and `just` (`winget install casey.just` on Windows).
 - `just install` runs `poetry install --with dev`. It can take several minutes: give it a timeout of 15 minutes or more. Run project tools through Poetry (`poetry run ...`) or the `just` tasks, which already do.
 - On Linux, PySide6 needs the Qt system libraries that the `lint-and-test-linux` job in `.github/workflows/ci.yml` installs with `apt-get`.
 
