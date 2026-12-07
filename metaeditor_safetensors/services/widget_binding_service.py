@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QWidget
 
 from ..models.metadata import ChangeSource
 from ..widgets.optional_date_time_edit import NO_DATE
+from .utility import metadata_value_as_string
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +147,10 @@ class WidgetBindingService:
 
                     # Get value from metadata
                     raw_value = self._metadata_service.get_value(binding.field_key, "")  # type: ignore
+
+                    # A value that is not a string shows as its JSON text,
+                    # which is what saving will store
+                    raw_value = metadata_value_as_string(raw_value)
 
                     # Convert value if needed
                     converted_value = binding.from_metadata_converter(raw_value)

@@ -500,7 +500,9 @@ class TestWriteStringValues:
     def test_non_string_values_are_written_as_strings(
         self, service, dummy_tensors, test_filepath
     ):
-        """verifies: PRD-METAEDITOR-R06"""
+        """verifies: PRD-METAEDITOR-R06
+        verifies: PRD-METAEDITOR-R12
+        """
         save_file(dummy_tensors, test_filepath, metadata={"author": "A"})
 
         service.write_metadata(

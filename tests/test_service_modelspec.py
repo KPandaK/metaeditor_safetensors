@@ -34,7 +34,9 @@ def compliance(metadata):
 
 
 def test_complete_metadata_is_compliant():
-    """verifies: PRD-METAEDITOR-R08"""
+    """verifies: PRD-METAEDITOR-R08
+    verifies: PRD-METAEDITOR-R15
+    """
     result = compliance(COMPLETE_IMAGE_MODEL)
 
     assert result.level == ComplianceLevel.COMPLIANT
@@ -107,14 +109,36 @@ def test_empty_metadata_is_not_compliant():
     }
 
 
-def test_text_model_requires_data_format():
-    metadata = {
-        "modelspec.architecture": "llama-2",
-        "modelspec.data_format": "fp16",
-    }
-    spec, invalid = ModelSpec.from_raw_metadata(metadata)
+def test_text_model_follows_modelspec_1_0_1():
+    """verifies: PRD-METAEDITOR-R15
+
+    Text models must have data_format and should have format_type; image
+    fields are not asked of them.
+    """
+    spec, invalid = ModelSpec.from_raw_metadata({"modelspec.architecture": "llama-2"})
 
     result = spec.analyze_compliance(ModelType.TEXT_PREDICTION, invalid)
 
-    assert "modelspec.data_format" not in result.missing_must_fields
+    assert "modelspec.data_format" in result.missing_must_fields
     assert "modelspec.resolution" not in result.missing_must_fields
+    assert "modelspec.format_type" in result.missing_should_fields
+
+
+def test_type_specific_fields_are_not_asked_of_unknown_models():
+    """verifies: PRD-METAEDITOR-R15"""
+    spec, invalid = ModelSpec.from_raw_metadata({})
+
+    result = spec.analyze_compliance(ModelType.UNKNOWN, invalid)
+
+    assert "modelspec.format_type" not in result.missing_should_fields
+    assert "modelspec.resolution" not in result.missing_must_fields
+
+
+def test_prediction_types_beyond_v_and_epsilon_are_valid():
+    """verifies: PRD-METAEDITOR-R15
+
+    ModelSpec 1.0.1 lets model classes define their own prediction types.
+    """
+    _, invalid = ModelSpec.from_raw_metadata({"modelspec.prediction_type": "flow"})
+
+    assert invalid == {}

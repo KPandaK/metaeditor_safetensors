@@ -56,6 +56,8 @@ class ModelDetectionService:
 
     def detect_model_type(self, fields: Dict[str, Any]) -> ModelType:
         architecture = fields.get("modelspec.architecture")
+        if not isinstance(architecture, str):
+            architecture = None
         secondary_fields = {
             k: v
             for k, v in fields.items()

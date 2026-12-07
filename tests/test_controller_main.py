@@ -6,7 +6,9 @@ Drive the real view, model and services through the controller, as the user
 would, against model files written by the official safetensors library.
 """
 
+import json
 import os
+import struct
 
 import numpy as np
 import pytest
@@ -39,6 +41,32 @@ def make_file(tmp_path):
     def make(name, metadata):
         path = str(tmp_path / name)
         save_file(TENSORS, path, metadata=metadata)
+        return path
+
+    return make
+
+
+@pytest.fixture
+def make_raw_file(tmp_path):
+    """Write a model file whose metadata may hold non-string values, as some
+    other tools write them (the official library refuses to)."""
+
+    def make(name, metadata):
+        path = str(tmp_path / name)
+        data = TENSORS["weight"].tobytes()
+        header = {
+            "__metadata__": metadata,
+            "weight": {
+                "dtype": "F32",
+                "shape": [len(TENSORS["weight"])],
+                "data_offsets": [0, len(data)],
+            },
+        }
+        header_bytes = json.dumps(header).encode("utf-8")
+        with open(path, "wb") as f:
+            f.write(struct.pack("<Q", len(header_bytes)))
+            f.write(header_bytes)
+            f.write(data)
         return path
 
     return make
@@ -107,6 +135,92 @@ def test_opening_a_file_changes_nothing(app, qtbot, make_file):
     assert not app._view.ui.type_select.isEnabled()
 
 
+def test_model_type_is_shown_and_never_saved(app, qtbot, make_file):
+    """verifies: PRD-METAEDITOR-R14"""
+    path = make_file(
+        "model.safetensors",
+        {"modelspec.title": "T", "modelspec.architecture": "llama-2"},
+    )
+    open_and_check(app, qtbot, path)
+    assert app._view.ui.type_select.currentData() == ModelType.TEXT_PREDICTION
+
+    app._view.ui.title_edit.setText("New")
+    save_and_wait(app, qtbot, app.on_save_requested)
+
+    assert file_metadata(path) == {
+        "modelspec.title": "New",
+        "modelspec.architecture": "llama-2",
+    }
+
+
+def test_saving_never_adds_the_modelspec_version(app, qtbot, make_file):
+    """verifies: PRD-METAEDITOR-R16"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    open_and_check(app, qtbot, path)
+
+    app._view.ui.author_edit.setText("Me")
+    save_and_wait(app, qtbot, app.on_save_requested)
+
+    assert "modelspec.sai_model_spec" not in file_metadata(path)
+
+
+def test_untouched_keys_are_kept_and_non_strings_saved_as_json_text(
+    app, qtbot, make_raw_file
+):
+    """verifies: PRD-METAEDITOR-R12"""
+    path = make_raw_file(
+        "model.safetensors",
+        {
+            "modelspec.title": "T",
+            "custom.key": "kept exactly ",
+            "ss_steps": 1200,
+            "modelspec.tags": ["a", "b"],
+        },
+    )
+    open_and_check(app, qtbot, path)
+    app._view.ui.author_edit.setText("Me")
+    save_and_wait(app, qtbot, app.on_save_requested)
+
+    assert file_metadata(path) == {
+        "modelspec.title": "T",
+        "custom.key": "kept exactly ",
+        "ss_steps": "1200",
+        "modelspec.tags": '["a", "b"]',
+        "modelspec.author": "Me",
+    }
+    np.testing.assert_array_equal(load_file(path)["weight"], TENSORS["weight"])
+
+
+def test_non_string_values_are_shown_as_json_text_with_a_notice(
+    app, qtbot, make_raw_file, make_file
+):
+    """verifies: PRD-METAEDITOR-R13"""
+    path = make_raw_file(
+        "model.safetensors",
+        {"modelspec.title": "T", "ss_steps": 1200, "modelspec.tags": ["a", "b"]},
+    )
+    open_and_check(app, qtbot, path)
+
+    # Opening still changes nothing
+    assert not app._model.is_dirty()
+    assert app._view.ui.tags_edit.text() == '["a", "b"]'
+    notice = app._view.non_string_notice
+    assert not notice.isHidden()
+    assert "modelspec.tags" in notice.toolTip()
+    assert "ss_steps" in notice.toolTip()
+    assert "saving will store them as strings" in notice.toolTip()
+
+    # Editing the field makes its value a string; the other is still listed
+    app._view.ui.tags_edit.setText("a, b")
+    assert "modelspec.tags" not in notice.toolTip()
+    assert not notice.isHidden()
+
+    clean = make_file("clean.safetensors", {"modelspec.title": "T"})
+    app._model.load_data({})
+    open_and_check(app, qtbot, clean)
+    assert notice.isHidden()
+
+
 def test_file_without_date_shows_no_date_and_writes_none(app, qtbot, make_file):
     """verifies: PRD-METAEDITOR-R01"""
     path = make_file("model.safetensors", {"modelspec.title": "T"})
@@ -151,7 +265,9 @@ def test_missing_hash_is_offered_and_correct_hash_is_not(app, qtbot, make_file):
 
 
 def test_edited_values_are_saved_as_strings(app, qtbot, make_file):
-    """verifies: PRD-METAEDITOR-R06"""
+    """verifies: PRD-METAEDITOR-R06
+    verifies: PRD-METAEDITOR-R12
+    """
     path = make_file("model.safetensors", {"modelspec.title": "T"})
     open_and_check(app, qtbot, path)
 

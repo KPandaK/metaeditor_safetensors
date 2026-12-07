@@ -1,6 +1,6 @@
 import functools
 import logging
-from typing import Callable, Optional
+from typing import Callable, List, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import (
@@ -10,7 +10,7 @@ from PySide6.QtGui import (
     QDropEvent,
     QIcon,
 )
-from PySide6.QtWidgets import QMainWindow, QPushButton, QWidget
+from PySide6.QtWidgets import QLabel, QMainWindow, QPushButton, QWidget
 
 from ..layouts.main_ui_layout import Ui_EditorPanel
 from ..models.modelspec import ModelType
@@ -87,8 +87,13 @@ class MainView(QMainWindow):
         self.set_hash_button.setVisible(False)
         self.set_hash_button.clicked.connect(self.set_hash_requested)
 
+        self.non_string_notice = QLabel()
+        self.non_string_notice.setObjectName("NonStringNotice")
+        self.non_string_notice.setVisible(False)
+
         self.status_widget = StatusWidget()
         self.statusBar().setSizeGripEnabled(False)
+        self.statusBar().addPermanentWidget(self.non_string_notice)
         self.statusBar().addPermanentWidget(self.set_hash_button)
         self.statusBar().addPermanentWidget(self.status_widget)
 
@@ -99,6 +104,20 @@ class MainView(QMainWindow):
             self.set_hash_button.setToolTip(
                 "The stored hash is missing or does not match this file's "
                 f"tensor data. Click to set it to:\n{computed_hash}"
+            )
+
+    def show_non_string_notice(self, keys: List[str]):
+        """Tell the user which values are not strings, or hide the notice."""
+        self.non_string_notice.setVisible(bool(keys))
+        if keys:
+            self.non_string_notice.setText(
+                f"{len(keys)} value(s) will be saved as text"
+            )
+            self.non_string_notice.setToolTip(
+                "These metadata values are not strings: "
+                + ", ".join(keys)
+                + ". They are shown as their JSON text, and saving will "
+                "store them as strings."
             )
 
     def set_close_guard(self, guard: Callable[[], bool]):

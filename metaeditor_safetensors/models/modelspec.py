@@ -139,7 +139,7 @@ class ModelSpec(BaseModel):
     ] = Field(
         None,
         alias="modelspec.prediction_type",
-        description="Prediction type: epsilon or v_prediction",
+        description="Prediction type, e.g. v or epsilon",
     )
     timestep_range: Annotated[
         Optional[str], FieldMeta(FieldRequirement.CAN, FieldCategory.IMAGE_GENERATION)
@@ -190,7 +190,8 @@ class ModelSpec(BaseModel):
         description="Data format (e.g., fp16, gptq-4bit)",
     )
     format_type: Annotated[
-        Optional[str], FieldMeta(FieldRequirement.CAN, FieldCategory.TEXT_PREDICTION)
+        Optional[str],
+        FieldMeta(FieldRequirement.SHOULD, FieldCategory.TEXT_PREDICTION),
     ] = Field(
         None,
         alias="modelspec.format_type",
@@ -233,13 +234,6 @@ class ModelSpec(BaseModel):
                 raise ValueError(
                     "Resolution must be in format WIDTHxHEIGHT (e.g., 512x512)"
                 )
-        return v
-
-    @field_validator("prediction_type")
-    @classmethod
-    def validate_prediction_type(cls, v):
-        if v is not None and v not in ["v", "epsilon"]:
-            raise ValueError('Prediction type must be "v" or "epsilon"')
         return v
 
     @field_validator("timestep_range")
@@ -292,7 +286,11 @@ class ModelSpec(BaseModel):
     def get_required_fields(
         cls, requirement: FieldRequirement, category: ModelType
     ) -> List[str]:
-        """Metadata keys at this requirement level for this model type."""
+        """Metadata keys at this requirement level for this model type.
+
+        Follows ModelSpec 1.0.1: fields for one model type count only when
+        that type is detected.
+        """
         relevant_category = {
             ModelType.IMAGE_GENERATION: FieldCategory.IMAGE_GENERATION,
             ModelType.TEXT_PREDICTION: FieldCategory.TEXT_PREDICTION,
@@ -312,7 +310,6 @@ class ModelSpec(BaseModel):
                 if isinstance(arg, FieldMeta):
                     if arg.requirement == requirement and (
                         arg.category == FieldCategory.GENERAL
-                        or relevant_category is None
                         or arg.category == relevant_category
                     ):
                         alias = model_fields[field_name].alias

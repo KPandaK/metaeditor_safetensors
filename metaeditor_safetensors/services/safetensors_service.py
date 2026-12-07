@@ -9,6 +9,7 @@ from PySide6.QtCore import QThread
 
 from .hash_worker import HashWorker
 from .save_worker import SaveWorker
+from .utility import metadata_value_as_string, non_string_keys
 
 logger = logging.getLogger(__name__)
 
@@ -19,18 +20,11 @@ def to_string_metadata(metadata: Dict[str, Any]) -> Dict[str, str]:
     A model file's metadata maps strings to strings; a value of another type
     (for example from a file another tool wrote) is written as its JSON text.
     """
-    result: Dict[str, str] = {}
-    for key, value in metadata.items():
-        if isinstance(value, str):
-            result[str(key)] = value
-            continue
-        try:
-            text = json.dumps(value, ensure_ascii=False)
-        except (TypeError, ValueError):
-            text = str(value)
+    for key in non_string_keys(metadata):
         logger.warning("Writing non-string metadata value for %s as text", key)
-        result[str(key)] = text
-    return result
+    return {
+        str(key): metadata_value_as_string(value) for key, value in metadata.items()
+    }
 
 
 class SafetensorsService:

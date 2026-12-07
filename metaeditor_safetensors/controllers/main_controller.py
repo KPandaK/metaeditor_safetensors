@@ -11,7 +11,11 @@ from ..services.model_detection_service import ModelDetectionService
 from ..services.modelspec_service import ModelSpecService
 from ..services.safetensors_service import SafetensorsService
 from ..services.theme_service import ThemeService
-from ..services.utility import data_uri_to_pixmap, filepath_to_data_uri
+from ..services.utility import (
+    data_uri_to_pixmap,
+    filepath_to_data_uri,
+    non_string_keys,
+)
 from ..services.widget_binding_service import WidgetBindingService
 from ..views.about_dialog import AboutDialog
 from ..views.main_view import MainView
@@ -323,6 +327,7 @@ class MainController(QObject):
         self._update_window_title()
         self._update_hash_offer()
         self._update_model_type()
+        self._update_non_string_notice()
 
         # Update widgets based on change source and field
         binding_service = WidgetBindingService()
@@ -342,6 +347,9 @@ class MainController(QObject):
         self._view.set_model_type(
             self._model_detection.detect_model_type(self._model.get_all_data())
         )
+
+    def _update_non_string_notice(self):
+        self._view.show_non_string_notice(non_string_keys(self._model.get_all_data()))
 
     def _update_window_title(self):
         is_dirty = self._model.is_dirty()
@@ -565,6 +573,7 @@ class MainController(QObject):
         binding_service = WidgetBindingService()
         binding_service.initialize_widgets_from_metadata()
         self._update_model_type()
+        self._update_non_string_notice()
 
         # Enable fields only if a file is loaded
         self._view.set_all_fields_enabled(self._current_file is not None)
