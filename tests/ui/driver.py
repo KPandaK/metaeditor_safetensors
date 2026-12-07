@@ -5,11 +5,9 @@ what a user can reach: fields, buttons, menu actions, shortcuts and the
 answers to prompts. Screenshots go to the folder in `UI_SHOTS`, if set.
 """
 
-import json
 import os
-import struct
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence, QTextDocument
@@ -24,6 +22,16 @@ from PySide6.QtWidgets import (
 )
 
 from metaeditor_safetensors.app import App, build_app
+
+from ..model_files import TENSOR_DATA, read_metadata, read_tensor_data, write_model_file
+
+__all__ = [
+    "UiDriver",
+    "TENSOR_DATA",
+    "read_metadata",
+    "read_tensor_data",
+    "write_model_file",
+]
 
 # The form's fields, by the name a scenario uses for them.
 FIELDS = {
@@ -43,40 +51,6 @@ ANSWERS = {
     "discard": QMessageBox.StandardButton.Discard,
     "cancel": QMessageBox.StandardButton.Cancel,
 }
-
-TENSOR_DATA = bytes(range(256)) * 16
-
-
-def write_model_file(
-    path: Path, metadata: Dict[str, Any], data: bytes = TENSOR_DATA
-) -> Path:
-    """Write a model file whose metadata may hold any JSON value."""
-    header = {
-        "weight": {
-            "dtype": "F32",
-            "shape": [len(data) // 4],
-            "data_offsets": [0, len(data)],
-        },
-        "__metadata__": metadata,
-    }
-    raw = json.dumps(header).encode("utf-8")
-    raw += b" " * (-len(raw) % 8)
-    path.write_bytes(struct.pack("<Q", len(raw)) + raw + data)
-    return path
-
-
-def read_metadata(path: Path) -> Dict[str, Any]:
-    with open(path, "rb") as f:
-        (size,) = struct.unpack("<Q", f.read(8))
-        metadata: Dict[str, Any] = json.loads(f.read(size)).get("__metadata__", {})
-        return metadata
-
-
-def read_tensor_data(path: Path) -> bytes:
-    with open(path, "rb") as f:
-        (size,) = struct.unpack("<Q", f.read(8))
-        f.seek(8 + size)
-        return f.read()
 
 
 class UiDriver:

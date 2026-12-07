@@ -6,9 +6,6 @@ Drive the real view, model and services through the controller, as the user
 would, against model files written by the official safetensors library.
 """
 
-import json
-import os
-import struct
 import threading
 
 import numpy as np
@@ -27,6 +24,8 @@ from metaeditor_safetensors.services.widget_binding_service import (
 )
 from metaeditor_safetensors.views.main_view import MainView
 from metaeditor_safetensors.widgets.optional_date_time_edit import NO_DATE
+
+from .model_files import write_model_file
 
 TENSORS = {"weight": np.arange(1024, dtype=np.float32)}
 Button = QMessageBox.StandardButton
@@ -49,26 +48,12 @@ def make_file(tmp_path):
 
 @pytest.fixture
 def make_raw_file(tmp_path):
-    """Write a model file whose metadata may hold non-string values, as some
-    other tools write them (the official library refuses to)."""
+    """Write a model file whose metadata may hold non-string values."""
 
     def make(name, metadata):
-        path = str(tmp_path / name)
-        data = TENSORS["weight"].tobytes()
-        header = {
-            "__metadata__": metadata,
-            "weight": {
-                "dtype": "F32",
-                "shape": [len(TENSORS["weight"])],
-                "data_offsets": [0, len(data)],
-            },
-        }
-        header_bytes = json.dumps(header).encode("utf-8")
-        with open(path, "wb") as f:
-            f.write(struct.pack("<Q", len(header_bytes)))
-            f.write(header_bytes)
-            f.write(data)
-        return path
+        path = tmp_path / name
+        write_model_file(path, metadata, TENSORS["weight"].tobytes())
+        return str(path)
 
     return make
 
