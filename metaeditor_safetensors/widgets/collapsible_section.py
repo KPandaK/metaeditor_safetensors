@@ -186,7 +186,7 @@ class CollapsibleSection(QFrame):
         if self._animation_callback:
             try:
                 self.animation.finished.disconnect(self._animation_callback)
-            except (TypeError, RuntimeError):
+            except TypeError, RuntimeError:
                 pass
 
         # Calculate animation range

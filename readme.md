@@ -3,7 +3,7 @@
 [![Poetry](https://img.shields.io/endpoint?url=https://python-poetry.org/badge/v0.json)](https://python-poetry.org/)
 [![CI](https://github.com/KPandaK/metaeditor_safetensors/actions/workflows/ci.yml/badge.svg)](https://github.com/KPandaK/metaeditor_safetensors/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/KPandaK/metaeditor_safetensors/python-coverage-comment-action-data/endpoint.json)](https://github.com/KPandaK/metaeditor_safetensors/tree/python-coverage-comment-action-data)
-[![Python 3.10 | 3.11 | 3.12](https://img.shields.io/badge/python-3.10%20|%203.11%20|%203.12-blue.svg)](https://github.com/KPandaK/metaeditor_safetensors)
+[![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](https://github.com/KPandaK/metaeditor_safetensors)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 </div>
@@ -58,7 +58,7 @@ Follow these steps to set up MetaEditor SafeTensors for development:
   - **macOS/Linux:**  
     See [Just installation instructions](https://github.com/casey/just#installation).
 
-**Install Python 3.10+**  
+**Install Python 3.14**  
   - Download from [python.org](https://www.python.org/downloads/).
   - Make sure Python is added to your system PATH.
   - Verify in terminal:
