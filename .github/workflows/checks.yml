@@ -1,0 +1,59 @@
+# Runs the same harness checks a session runs locally before committing.
+# The project's own lint and test jobs are in ci.yml.
+# Actions are pinned by commit SHA.
+name: Checks
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness:
+    name: Harness
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+
+      - name: Script tests
+        # Every script test, found by the shell's glob, so a new test file runs
+        # in CI without anyone adding it here.
+        run: node --test scripts/*.test.mjs
+
+      - name: Manifest
+        run: node scripts/manifest.mjs --check
+
+      - name: Generated files are committed
+        run: git diff --exit-code -- docs/MANIFEST.md docs/adr/README.md
+
+  # A job of its own, so an open inbox entry holds the merge (require this
+  # check in the branch's ruleset) while the harness checks stay green.
+  inbox:
+    name: Inbox
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+
+      - name: Inbox is empty
+        run: node scripts/manifest.mjs --check --inbox
