@@ -1,4 +1,12 @@
-from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QSize, Qt
+from PySide6.QtCore import (
+    Property,
+    QAbstractAnimation,
+    QEasingCurve,
+    QEvent,
+    QPropertyAnimation,
+    QSize,
+    Qt,
+)
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -82,6 +90,8 @@ class CollapsibleSection(QFrame):
         self.content_layout = QVBoxLayout(self.content_widget)
         self.content_layout.setContentsMargins(10, 5, 5, 5)
         self.content_layout.setSpacing(5)
+        # Hear when the content's own size hint changes
+        self.content_widget.installEventFilter(self)
 
         # Position content below header using calculated values
         left, top, right, bottom = self._get_margins()
@@ -143,6 +153,10 @@ class CollapsibleSection(QFrame):
                 left, content_top, content_width, current_height
             )
 
+        # A new width can change the content's height (word wrap)
+        if event.oldSize().width() != event.size().width():
+            self._update_content_size()
+
     def sizeHint(self):
         if hasattr(self, "_desired_height") and self._desired_height > 0:
             return QSize(200, self._desired_height)
@@ -155,9 +169,27 @@ class CollapsibleSection(QFrame):
             return QSize(200, max(total_height, header_height + top + bottom))
 
     def minimumSizeHint(self):
+        # Expanded, or animating: as tall as shown, so a parent scrolls rather
+        # than squashing and clipping the content. Collapsed: the header only.
+        if self._expanded or self._is_animating():
+            return self.sizeHint()
         left, top, right, bottom = self._get_margins()
         header_height = self._get_header_height()
         return QSize(200, top + header_height + bottom)
+
+    def _is_animating(self):
+        return (
+            hasattr(self, "animation")
+            and self.animation.state() == QAbstractAnimation.State.Running
+        )
+
+    def eventFilter(self, watched, event):
+        if (
+            watched is getattr(self, "content_widget", None)
+            and event.type() == QEvent.Type.LayoutRequest
+        ):
+            self._update_content_size()
+        return super().eventFilter(watched, event)
 
     def add_widget(self, widget):
         self.content_layout.addWidget(widget)
@@ -166,11 +198,22 @@ class CollapsibleSection(QFrame):
         self.content_layout.addLayout(layout)
 
     def _update_content_size(self):
-        if self._expanded and hasattr(self, "content_widget"):
-            # Get the natural size hint from the content
-            natural_height = self.content_widget.sizeHint().height()
-            if natural_height > 0:
+        if (
+            self._expanded
+            and hasattr(self, "content_widget")
+            and not self._is_animating()
+        ):
+            natural_height = self._natural_content_height()
+            if natural_height > 0 and natural_height != self.get_content_height():
                 self.set_content_height(natural_height)
+
+    def _natural_content_height(self):
+        # The content's height at its current width, where it depends on width
+        layout = self.content_layout
+        if layout.hasHeightForWidth():
+            left, top, right, bottom = self._get_margins()
+            return layout.heightForWidth(self.width() - left - right)
+        return self.content_widget.sizeHint().height()
 
     def setExpanded(self, expanded):
         if self._expanded == expanded:
@@ -206,6 +249,9 @@ class CollapsibleSection(QFrame):
             else:
                 self.content_widget.hide()
             self._animation_callback = None
+            # Settle on the content's height now, and on the header's minimum
+            self._update_content_size()
+            self.updateGeometry()
 
         self._animation_callback = on_finished
         self.animation.finished.connect(self._animation_callback)

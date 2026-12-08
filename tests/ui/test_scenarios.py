@@ -2,6 +2,8 @@
 
 import hashlib
 
+import pytest
+
 from metaeditor_safetensors.services import safetensors_service
 from metaeditor_safetensors.services.safetensors_service import SafetensorsService
 
@@ -11,6 +13,7 @@ from ..model_files import (
     read_tensor_data,
     write_model_file,
 )
+from .driver import FIELDS
 
 GOOD_HASH = "0x" + hashlib.sha256(TENSOR_DATA).hexdigest()
 
@@ -225,3 +228,30 @@ def test_a_failed_save_stays_on_screen_while_the_hash_check_finishes(
     assert ui.hash_offer_shown
     assert ui.has_unsaved_changes
     assert path.read_bytes() == before
+
+
+@pytest.mark.window_size(1100, 500)
+def test_a_short_window_scrolls_the_form_to_its_last_field(ui, tmp_path):
+    ui.open(write_model_file(tmp_path / "good.safetensors", COMPLETE))
+    ui.wait_until_settled()
+
+    assert ui.form_scroll_range > 0
+    assert not ui.field_fully_visible("license")
+
+    ui.scroll_to("license")
+    ui.screenshot("short-window-scrolled-to-license")
+
+    assert ui.field_fully_visible("license")
+    license_edit = ui.field("license")
+    assert license_edit.height() == license_edit.sizeHint().height()
+
+
+@pytest.mark.window_size(1100, 1200)
+def test_a_tall_window_shows_the_whole_form_without_scrolling(ui, tmp_path):
+    ui.open(write_model_file(tmp_path / "good.safetensors", COMPLETE))
+    ui.wait_until_settled()
+    ui.screenshot("tall-window-whole-form")
+
+    assert ui.form_scroll_range == 0
+    for name in FIELDS:
+        assert ui.field_fully_visible(name), name
