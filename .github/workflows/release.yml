@@ -47,8 +47,12 @@ jobs:
 
       - name: Install dependencies
         # No cached venv: the installed package carries the version from git,
-        # which a cache keyed on the lock file would leave stale.
-        run: poetry install --no-interaction --with dev
+        # which a cache keyed on the lock file would leave stale. The first
+        # install also installs the versioning plugin, which applies only from
+        # the next command, so the project is installed again to take it.
+        run: |
+          poetry install --no-interaction --with dev
+          poetry install --no-interaction --only-root
 
       - name: Install Qt system libraries
         if: runner.os == 'Linux'

@@ -40,8 +40,9 @@ def main() -> int:
             failures.append(what)
 
     app_version = get_app_version()
+    # "0.0.0" is the placeholder in pyproject.toml: the versioning plugin did not run.
     check(
-        app_version != "dev",
+        app_version not in ("dev", "0.0.0"),
         f"the version is read from the packaged build: {app_version}",
     )
     check((get_package_root() / "models.yaml").is_file(), "models.yaml is bundled")

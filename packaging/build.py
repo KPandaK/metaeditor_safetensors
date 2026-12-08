@@ -36,6 +36,16 @@ def offscreen() -> dict:
     return dict(os.environ, QT_QPA_PLATFORM="offscreen")
 
 
+def check_version() -> None:
+    """On a release tag, the installed version must be the tag's."""
+    if os.environ.get("GITHUB_REF_TYPE") != "tag":
+        return
+    tag = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+    installed = version("metaeditor_safetensors")
+    if installed != tag:
+        raise SystemExit(f"installed version {installed} is not the tag's {tag}")
+
+
 def freeze() -> None:
     subprocess.run(
         [
@@ -91,7 +101,7 @@ def archive() -> Path:
         return Path(shutil.make_archive(str(base), "zip", DIST, shipped().name))
     if OS == "macos":
         # ditto keeps the app's symlinks and its ad-hoc code signature.
-        target = base.with_suffix(".zip")
+        target = base.with_name(base.name + ".zip")
         subprocess.run(
             ["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent"]
             + [str(shipped()), str(target)],
@@ -131,6 +141,7 @@ def report(target: Path) -> None:
 
 
 def main() -> None:
+    check_version()
     freeze()
     smoke_test()
     startup_test()
