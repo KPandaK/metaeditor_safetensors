@@ -285,6 +285,14 @@ class ModelSpec(BaseModel):
         }
 
     @classmethod
+    def field_keys(cls) -> frozenset[str]:
+        """The metadata keys ModelSpec 1.0.1 defines; any other is a custom field."""
+        return frozenset(
+            field_info.alias or f"modelspec.{field_name}"
+            for field_name, field_info in cls.model_fields.items()
+        )
+
+    @classmethod
     def get_required_fields(
         cls, requirement: FieldRequirement, category: ModelType
     ) -> List[str]:

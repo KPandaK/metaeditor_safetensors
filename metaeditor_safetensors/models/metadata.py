@@ -25,6 +25,9 @@ class Metadata:
     def get_value(self, key: str, default: Any = "") -> Any:
         return self._data.get(key, default)
 
+    def has_key(self, key: str) -> bool:
+        return key in self._data
+
     def set_value(
         self,
         key: str,
@@ -32,18 +35,50 @@ class Metadata:
         source: ChangeSource = ChangeSource.PROGRAMMATIC,
         source_widget: Any = None,
     ):
-        # Equality testing to prevent unnecessary notifications
-        current_value = self.get_value(key)
-        if current_value == value:
+        """Hold value under key exactly as given, an empty value included."""
+        if key in self._data and self._data[key] == value:
             return
 
-        if value == "":
-            self._data.pop(key, None)
-        else:
-            self._data[key] = value
-
-        # Notify with field-specific information
+        self._data[key] = value
         self._notify_observers(field=key, source=source, source_widget=source_widget)
+
+    def remove_value(
+        self,
+        key: str,
+        source: ChangeSource = ChangeSource.PROGRAMMATIC,
+        source_widget: Any = None,
+    ):
+        """Hold no value under key, as if the file never had it."""
+        if key not in self._data:
+            return
+
+        del self._data[key]
+        self._notify_observers(field=key, source=source, source_widget=source_widget)
+
+    def rename_key(
+        self,
+        old_key: str,
+        new_key: str,
+        source: ChangeSource = ChangeSource.PROGRAMMATIC,
+        source_widget: Any = None,
+    ):
+        """Move old_key's value to new_key, in old_key's place.
+
+        The caller checks that new_key is not already held.
+        """
+        if old_key == new_key or old_key not in self._data:
+            return
+        if new_key in self._data:
+            raise KeyError(f"{new_key!r} is already held")
+
+        self._data = {
+            (new_key if key == old_key else key): value
+            for key, value in self._data.items()
+        }
+        for field in (old_key, new_key):
+            self._notify_observers(
+                field=field, source=source, source_widget=source_widget
+            )
 
     def is_dirty(self) -> bool:
         return self._data != self._original_data

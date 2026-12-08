@@ -7,7 +7,7 @@ answers to prompts. Screenshots go to the folder in `UI_SHOTS`, if set.
 
 import os
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from PySide6.QtCore import QAbstractAnimation, QPoint, QRect, Qt
 from PySide6.QtGui import QAction, QKeySequence, QTextDocument
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from metaeditor_safetensors.app import App, build_app
 from metaeditor_safetensors.widgets.collapsible_section import CollapsibleSection
+from metaeditor_safetensors.widgets.custom_fields_list import CustomFieldsList
 
 # The form's fields, by the name a scenario uses for them.
 FIELDS = {
@@ -105,6 +106,30 @@ class UiDriver:
         shown = QRect(widget.mapTo(viewport, QPoint(0, 0)), widget.size())
         return bool(widget.isVisible() and viewport.rect().contains(shown))
 
+    @property
+    def custom_fields(self) -> List[Tuple[str, str]]:
+        """The custom fields list as shown: (key, value) for each row."""
+        return [
+            (row.key_edit.text(), row.value_edit.toPlainText())
+            for row in self._custom_fields.rows
+        ]
+
+    def custom_field_error(self, key: Optional[str] = None) -> Optional[str]:
+        """The message shown on the field held as key, or on the new field
+        for None; None when no message shows."""
+        fields = self._custom_fields
+        if key is None:
+            label = fields.new_error_label
+        else:
+            label = self._custom_row(key).error_label
+        return label.text() if label.isVisible() else None
+
+    @property
+    def new_custom_field(self) -> Tuple[str, str]:
+        """What the new field's key and value boxes hold."""
+        fields = self._custom_fields
+        return fields.new_key_edit.text(), fields.new_value_edit.toPlainText()
+
     def text_of(self, name: str) -> str:
         widget = self.field(name)
         if isinstance(widget, (QTextEdit, QPlainTextEdit)):
@@ -161,6 +186,44 @@ class UiDriver:
     def scroll_to(self, name: str):
         """Scroll the form until the field shows, as with the scroll bar."""
         self.view.ui.form_scroll_area.ensureWidgetVisible(self.field(name))
+        QTest.qWait(50)
+
+    def scroll_to_new_custom_field(self):
+        """Scroll the form to the new field's boxes, the end of the list."""
+        new_field = self._custom_fields.new_field
+        self.view.ui.form_scroll_area.ensureWidgetVisible(new_field)
+        QTest.qWait(50)
+
+    @property
+    def new_custom_field_fully_visible(self) -> bool:
+        new_field = self._custom_fields.new_field
+        viewport = self.view.ui.form_scroll_area.viewport()
+        shown = QRect(new_field.mapTo(viewport, QPoint(0, 0)), new_field.size())
+        return bool(new_field.isVisible() and viewport.rect().contains(shown))
+
+    def add_custom_field(self, key: str, value: str = ""):
+        """Type a key and value for a new custom field and click Add."""
+        fields = self._custom_fields
+        self._type(fields.new_key_edit, key)
+        self._type(fields.new_value_edit, value)
+        QTest.mouseClick(fields.add_button, Qt.MouseButton.LeftButton)
+        QTest.qWait(50)
+
+    def rename_custom_field(self, key: str, new_key: str):
+        """Type a new key over the custom field held as key and press Enter."""
+        key_edit = self._custom_row(key).key_edit
+        self._type(key_edit, new_key)
+        QTest.keyClick(key_edit, Qt.Key.Key_Return)
+        QTest.qWait(50)
+
+    def set_custom_value(self, key: str, value: str):
+        """Type a value over the custom field held as key; each newline is
+        typed as Return."""
+        self._type(self._custom_row(key).value_edit, value)
+
+    def remove_custom_field(self, key: str):
+        row = self._custom_row(key)
+        QTest.mouseClick(row.remove_button, Qt.MouseButton.LeftButton)
         QTest.qWait(50)
 
     def click_set_hash(self):
@@ -224,6 +287,28 @@ class UiDriver:
         self.app.model.load_data({})
         self.view.close()
         self.app.shutdown()
+
+    @property
+    def _custom_fields(self) -> CustomFieldsList:
+        fields: CustomFieldsList = self.view.ui.custom_fields
+        return fields
+
+    def _custom_row(self, key: str):
+        row = self._custom_fields.row_for(key)
+        assert row is not None, f"no custom field {key!r} in the list"
+        self.view.ui.form_scroll_area.ensureWidgetVisible(row)
+        return row
+
+    def _type(self, widget, text: str):
+        """Replace what the widget holds with text, typed key by key."""
+        widget.setFocus()
+        QTest.keyClick(widget, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+        QTest.keyClick(widget, Qt.Key.Key_Delete)
+        for number, line in enumerate(text.split("\n")):
+            if number:
+                QTest.keyClick(widget, Qt.Key.Key_Return)
+            QTest.keyClicks(widget, line)
+        QTest.qWait(50)
 
     def _ask(self) -> QMessageBox.StandardButton:
         self.prompts.append("unsaved changes")
