@@ -6,7 +6,7 @@
 |-------------------------------------------------------------- | -------: | -------: | ------: | --------: |
 | metaeditor\_safetensors/controllers/main\_controller.py       |      337 |       84 |     75% |116-123, 134-137, 161-165, 170, 187-188, 199, 212, 242, 259-263, 287-288, 291-306, 309, 312-314, 368-384, 388-392, 396-430, 435-436, 439-440, 446, 457-458, 479-481, 488-489, 500, 504, 537, 572 |
 | metaeditor\_safetensors/layouts/about\_ui\_layout.py          |      188 |        0 |    100% |           |
-| metaeditor\_safetensors/layouts/main\_ui\_layout.py           |      215 |        0 |    100% |           |
+| metaeditor\_safetensors/layouts/main\_ui\_layout.py           |      222 |        0 |    100% |           |
 | metaeditor\_safetensors/layouts/thumbnail\_ui\_layout.py      |       14 |        8 |     43% |  9-19, 22 |
 | metaeditor\_safetensors/models/metadata.py                    |       50 |        0 |    100% |           |
 | metaeditor\_safetensors/models/modelspec.py                   |      192 |       17 |     91% |242-249, 254-261, 267, 273, 275-276, 281, 310, 450 |
@@ -26,11 +26,12 @@
 | metaeditor\_safetensors/views/settings\_dialog.py             |      165 |      137 |     17% |33-42, 47-68, 72-131, 135-150, 154-160, 163-166, 169-178, 181-202, 206-217, 221-226, 230-231, 235-243, 247-256, 260-269, 273-286, 290-298, 302-303 |
 | metaeditor\_safetensors/views/thumbnail\_dialog.py            |       18 |       12 |     33% |     10-31 |
 | metaeditor\_safetensors/widgets/clickable\_image.py           |       58 |        5 |     91% |   101-106 |
-| metaeditor\_safetensors/widgets/collapsible\_section.py       |      144 |       33 |     77% |73, 105-106, 151-155, 163, 179-217, 220, 223 |
+| metaeditor\_safetensors/widgets/collapsible\_section.py       |      163 |       16 |     90% |81, 115-116, 165-169, 215-216, 231-234, 265, 268 |
 | metaeditor\_safetensors/widgets/image\_widget.py              |       99 |       30 |     70% |53, 59-63, 82-89, 96, 116-122, 139-146, 149, 152, 155-166, 173 |
 | metaeditor\_safetensors/widgets/optional\_date\_time\_edit.py |       18 |        2 |     89% |     29-30 |
 | metaeditor\_safetensors/widgets/status\_widget.py             |      113 |       15 |     87% |16, 166-172, 176-183, 187-189, 193-194, 199 |
-| **TOTAL**                                                     | **2751** |  **453** | **84%** |           |
+| metaeditor\_safetensors/widgets/vertical\_scroll\_area.py     |       17 |        1 |     94% |        22 |
+| **TOTAL**                                                     | **2794** |  **437** | **84%** |           |
 
 
 ## Setup coverage badge
