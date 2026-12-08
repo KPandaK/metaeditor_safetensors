@@ -209,6 +209,10 @@ class UiDriver:
         QTest.mouseClick(fields.add_button, Qt.MouseButton.LeftButton)
         QTest.qWait(50)
 
+    def type_custom_key(self, key: str, new_key: str):
+        """Type a new key over the custom field held as key, without Enter."""
+        self._type(self._custom_row(key).key_edit, new_key)
+
     def rename_custom_field(self, key: str, new_key: str):
         """Type a new key over the custom field held as key and press Enter."""
         key_edit = self._custom_row(key).key_edit

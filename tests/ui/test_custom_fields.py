@@ -282,3 +282,46 @@ def test_a_refused_key_is_shown_as_typed_not_as_markup(ui, tmp_path):
     label = ui.view.ui.custom_fields.new_error_label
     assert ui.custom_field_error() == 'The key "<b>bold</b>" already exists.'
     assert label.textFormat() == Qt.TextFormat.PlainText
+
+
+def test_a_key_typed_without_enter_is_asked_about_before_closing(ui, tmp_path):
+    """verifies: FLOW-CUSTOM-FIELDS-R04, verifies: FLOW-CUSTOM-FIELDS-R11"""
+    path = open_file(ui, tmp_path)
+    ui.type_custom_key("my.notes", "my.renamed")
+
+    ui.answer_prompts("cancel")
+    ui.close_window()
+    assert ui.prompts == ["unsaved changes"]
+    assert ui.view.isVisible()
+
+    ui.answer_prompts("save")
+    ui.close_window()
+    ui.wait_until_idle()
+    saved = read_metadata(path)
+    assert saved["my.renamed"] == "first line"
+    assert "my.notes" not in saved
+
+
+def test_a_key_typed_without_enter_is_saved(ui, tmp_path):
+    """verifies: FLOW-CUSTOM-FIELDS-R04"""
+    path = open_file(ui, tmp_path)
+    ui.type_custom_key("my.notes", "my.renamed")
+
+    ui.press("Ctrl+S")
+
+    assert "my.renamed" in read_metadata(path)
+
+
+def test_a_refused_key_is_checked_again_when_the_metadata_changes(ui, tmp_path):
+    """verifies: FLOW-CUSTOM-FIELDS-R08"""
+    path = open_file(ui, tmp_path)
+    ui.rename_custom_field("my.notes", "ss_network_dim")
+    assert ui.custom_field_error("my.notes") is not None
+
+    ui.remove_custom_field("ss_network_dim")
+    assert ui.custom_field_error("my.notes") is None
+
+    ui.press("Ctrl+S")
+    saved = read_metadata(path)
+    assert saved["ss_network_dim"] == "first line"
+    assert "my.notes" not in saved

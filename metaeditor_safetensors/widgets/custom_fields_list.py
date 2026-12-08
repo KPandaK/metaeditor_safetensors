@@ -206,6 +206,23 @@ class CustomFieldsList(QWidget):
         self.new_value_edit.clear()
         _set_error(self.new_error_label, None)
 
+    def typed_keys(self) -> List[Tuple[str, str]]:
+        """(held key, typed key) for each row whose key box holds a key the
+        metadata does not hold it under: typed and not yet entered, or refused."""
+        return [
+            (row.key, row.key_edit.text())
+            for row in self._rows
+            if row.key_edit.text() != row.key
+        ]
+
+    def refused_keys(self) -> List[Tuple[str, str]]:
+        """(held key, typed key) for each row showing why its key was refused."""
+        return [
+            (row.key, row.key_edit.text())
+            for row in self._rows
+            if row.error_label.text()
+        ]
+
     def show_key(self, key: str):
         """Show the row held as key with that key again, and no message."""
         row = self.row_for(key)
