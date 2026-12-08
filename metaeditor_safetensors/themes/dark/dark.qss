@@ -969,6 +969,12 @@ QAbstractScrollArea {
     border: 1px solid #454545;
 }
 
+/* The form's scroll area sits flush with the panel */
+#formScrollArea, #formColumn {
+    background-color: transparent;
+    border: none;
+}
+
 QAbstractScrollArea::corner {
     background-color: #252526;
     border: none;
