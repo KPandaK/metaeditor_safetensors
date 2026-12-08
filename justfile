@@ -50,6 +50,16 @@ test:
     @echo "Running unit tests with pytest and coverage..."
     @poetry run pytest --cov=metaeditor_safetensors --cov-report=term-missing -v --tb=short
 
+# Drive the app offscreen through its UI scenarios; screenshots go to .scratch/ui
+[windows]
+ui-check *ARGS:
+    @$env:QT_QPA_PLATFORM = "offscreen"; $env:UI_SHOTS = ".scratch/ui"; poetry run pytest tests/ui -v {{ ARGS }}
+
+[linux]
+[macos]
+ui-check *ARGS:
+    @QT_QPA_PLATFORM=offscreen UI_SHOTS=.scratch/ui poetry run pytest tests/ui -v {{ ARGS }}
+
 # Run the MetaEditor application
 run: compile
     poetry run python main.py

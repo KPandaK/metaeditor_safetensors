@@ -19,7 +19,7 @@ Read this before setting up a checkout, running the app or tests, or when a buil
 - On a machine without a display, set `QT_QPA_PLATFORM=offscreen`; CI on Linux also wraps the tests in `xvfb-run`.
 - A new feature or bug fix comes with a test for it.
 - `just presub` runs Ruff format, Ruff lint with fixes, mypy and the tests. Run it before committing; CI runs the same checks plus Bandit and pip-audit.
-- After a change to behavior, start the app and exercise it: open a `.safetensors` file, view, edit and save its metadata, and reopen it to confirm the change persisted. Without a sample file, check that the window, menus and dialogs open and that a missing file is reported.
+- After a change to behavior, check it in the window with a scenario in `tests/ui/`: it drives the real app offscreen through `tests/ui/driver.py` (fields, shortcuts, menus, prompt answers) and cites the requirements it verifies. A new prompt, field or action gets a driver method first. Run `just ui-check` and read the screenshots it saves to `.scratch/ui/` to see what the window shows. Use these instead of controlling the desktop (ADR 0005).
 
 ## Merge review
 

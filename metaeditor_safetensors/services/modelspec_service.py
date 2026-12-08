@@ -8,6 +8,7 @@ from ..models.modelspec import (
     ModelSpec,
     ModelType,
 )
+from .model_detection_service import ModelDetectionService
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +16,7 @@ logger = logging.getLogger(__name__)
 class ModelSpecService:
     def __init__(self, metadata: Metadata):
         self._metadata = metadata
+        self._model_detection = ModelDetectionService()
 
         # Cached validation state
         self._cached_compliance: Optional[ComplianceResult] = None
@@ -47,10 +49,13 @@ class ModelSpecService:
         try:
             # Create a fresh ModelSpec instance for validation
             all_data = self._metadata.get_all_data()
-            modelspec = ModelSpec.from_raw_metadata(all_data)
+            modelspec, invalid_fields = ModelSpec.from_raw_metadata(all_data)
+            category = self._model_detection.detect_model_type(all_data)
 
             # Analyze compliance
-            self._cached_compliance = modelspec.analyze_compliance()
+            self._cached_compliance = modelspec.analyze_compliance(
+                category, invalid_fields
+            )
 
             logger.debug(f"Validation completed: {self._cached_compliance.level.value}")
 

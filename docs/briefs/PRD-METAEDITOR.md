@@ -41,13 +41,18 @@ None are written yet. The flows this product needs are: open a model file, edit 
 - **PRD-METAEDITOR-R02**: When the stored hash is missing or does not match the file, the product shall offer to set it and shall set it only if the user agrees.
 - **PRD-METAEDITOR-R03**: The product shall never alter a model file's tensor data.
 - **PRD-METAEDITOR-R04**: When a save fails or is interrupted, the product shall leave the file on disk as it was before the save and say that the save failed.
-- **PRD-METAEDITOR-R05**: When the user saves, the product shall keep every metadata key that the user did not change exactly as it was.
+- ~~**PRD-METAEDITOR-R05**~~: retired 2026-12-07, see PRD-METAEDITOR-R12.
 - **PRD-METAEDITOR-R06**: The product shall write every metadata value as a string.
 - **PRD-METAEDITOR-R07**: The product shall let the user add, edit and remove custom fields.
 - **PRD-METAEDITOR-R08**: The product shall show the file's ModelSpec compliance and name each required or recommended field that is missing or invalid.
 - **PRD-METAEDITOR-R09**: The product shall let the user view and edit the raw metadata.
 - **PRD-METAEDITOR-R10**: When the user would lose unsaved changes by opening another file or closing the product, the product shall ask first.
 - **PRD-METAEDITOR-R11**: While a long operation runs, the product shall stay responsive and show its progress.
+- **PRD-METAEDITOR-R12**: When the user saves, the product shall keep every metadata key that the user did not change with its value unchanged, except that a value that is not a string is written as its JSON text.
+- **PRD-METAEDITOR-R13**: When a file's metadata holds a value that is not a string, the product shall show it as its JSON text and tell the user that saving will store it as a string.
+- **PRD-METAEDITOR-R14**: The product shall show the detected model type and shall not store it in the metadata.
+- **PRD-METAEDITOR-R15**: The product shall judge compliance against ModelSpec 1.0.1.
+- **PRD-METAEDITOR-R16**: The product shall write the ModelSpec version field only when the user sets it.
 
 ## Out of scope
 
@@ -58,10 +63,9 @@ None are written yet. The flows this product needs are: open a model file, edit 
 
 ## Open questions
 
-- Model type: the product detects whether a model is for image generation or text, but the ModelSpec has no field for it. Should the model type be shown only, or stored, and if stored, as which key?
-- Which ModelSpec version does the product target, and should it write the version field on save?
 - Should a thumbnail be resized or limited in size, since a large image enlarges every save of the metadata?
 
 ## Changes
 
+- 2026-12-07: planning pass on the owner's decisions. Model type is shown, never stored (added R14). A value that is not a string is kept as its JSON text and the user is told (retired R05, added R12 and R13). Compliance follows ModelSpec 1.0.1, and the version field is written only when the user sets it (added R15 and R16). Closes the two open questions on model type and ModelSpec version.
 - 2026-12-07: created from the owner's answers and a survey of the existing app.

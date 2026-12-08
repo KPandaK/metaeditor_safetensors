@@ -5,7 +5,6 @@ from PySide6.QtCore import (
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QComboBox,
-    QDateTimeEdit,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -25,13 +24,11 @@ from ..services.widget_binding_service import (
     WidgetBindingService,
     datetime_to_iso_string,
     iso_string_to_datetime,
-    model_type_to_string,
-    string_to_model_type,
-    string_to_tags,
-    tags_to_string,
+    normalize_tags,
 )
 from ..widgets.collapsible_section import CollapsibleSection
 from ..widgets.image_widget import ImageWidget
+from ..widgets.optional_date_time_edit import OptionalDateTimeEdit
 
 
 def create_size_policy_for_widget(
@@ -197,14 +194,13 @@ class Ui_EditorPanel(object):
         self.date_label.setObjectName("dateLabel")
         date_layout.addWidget(self.date_label)
 
-        self.date_time_edit = QDateTimeEdit(section)
+        self.date_time_edit = OptionalDateTimeEdit(section)
         self.date_time_edit.setObjectName("dateTimeEdit")
         self.date_time_edit.setMinimumSize(QSize(140, 22))
 
         self.date_time_edit.setButtonSymbols(
             QAbstractSpinBox.ButtonSymbols.UpDownArrows
         )
-        self.date_time_edit.setCalendarPopup(True)
         date_layout.addWidget(self.date_time_edit)
 
         author_date_layout.addLayout(date_layout)
@@ -423,18 +419,6 @@ class Ui_EditorPanel(object):
 
         binding_service.add_binding(
             FieldBinding(
-                "metaeditor.model_type",
-                self.type_select,
-                "currentText",
-                "setCurrentText",
-                "currentTextChanged",
-                to_metadata_converter=string_to_model_type,
-                from_metadata_converter=model_type_to_string,
-            )
-        )
-
-        binding_service.add_binding(
-            FieldBinding(
                 "modelspec.description",
                 self.description_edit,
                 "toPlainText",
@@ -450,8 +434,7 @@ class Ui_EditorPanel(object):
                 "text",
                 "setText",
                 "textChanged",
-                to_metadata_converter=string_to_tags,
-                from_metadata_converter=tags_to_string,
+                to_metadata_converter=normalize_tags,
             )
         )
 

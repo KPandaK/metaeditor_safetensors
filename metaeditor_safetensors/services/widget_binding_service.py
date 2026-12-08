@@ -8,7 +8,8 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QWidget
 
 from ..models.metadata import ChangeSource
-from ..models.modelspec import ModelType
+from ..widgets.optional_date_time_edit import NO_DATE
+from .utility import metadata_value_as_string
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +148,10 @@ class WidgetBindingService:
                     # Get value from metadata
                     raw_value = self._metadata_service.get_value(binding.field_key, "")  # type: ignore
 
+                    # A value that is not a string shows as its JSON text,
+                    # which is what saving will store
+                    raw_value = metadata_value_as_string(raw_value)
+
                     # Convert value if needed
                     converted_value = binding.from_metadata_converter(raw_value)
 
@@ -175,7 +180,7 @@ class WidgetBindingService:
                 if binding.setter == "setText" or binding.setter == "setPlainText":
                     getattr(binding.widget, binding.setter)("")
                 elif binding.setter == "setDateTime":
-                    getattr(binding.widget, binding.setter)(QDateTime.currentDateTime())
+                    getattr(binding.widget, binding.setter)(NO_DATE)
                 elif binding.setter == "setCurrentIndex":
                     # For comboboxes, set to first item (usually "Unknown")
                     getattr(binding.widget, binding.setter)(0)
@@ -189,9 +194,12 @@ class WidgetBindingService:
                 binding.widget.blockSignals(False)
 
 
-# Converter functions for common data types
+# Converter functions for common data types. Every value they give the
+# metadata is a string; an empty string removes the key.
 def datetime_to_iso_string(dt: QDateTime) -> str:
     if isinstance(dt, QDateTime):
+        if dt == NO_DATE:
+            return ""
         return dt.toString(Qt.DateFormat.ISODateWithMs)
     return str(dt)
 
@@ -205,35 +213,11 @@ def iso_string_to_datetime(value: Any) -> QDateTime:
             dt = QDateTime.fromString(value, Qt.DateFormat.ISODate)
         if dt.isValid():
             return dt
-    # Return current time as fallback
-    return QDateTime.currentDateTime()
+    # No date, or one the widget cannot show: show that none is set
+    return NO_DATE
 
 
-def model_type_to_string(model_type: ModelType) -> str:
-    if isinstance(model_type, ModelType):
-        return model_type.value
-    return str(model_type)
-
-
-def string_to_model_type(value: Any) -> ModelType:
-    if isinstance(value, str):
-        for model_type in ModelType:
-            if model_type.value == value:
-                return model_type
-    return ModelType.UNKNOWN
-
-
-def string_to_tags(value: Any) -> List[str]:
-    if isinstance(value, str):
-        return [tag.strip() for tag in value.split(",") if tag.strip()]
-    elif isinstance(value, list):
-        return [str(tag).strip() for tag in value if str(tag).strip()]
-    return []
-
-
-def tags_to_string(tags):
-    if isinstance(tags, list):
-        return ", ".join(tags) if tags else ""
-    elif isinstance(tags, str):
-        return tags
-    return ""
+def normalize_tags(value: str) -> str:
+    """Return typed tags as one comma-separated string."""
+    tags = (tag.strip() for tag in value.split(","))
+    return ", ".join(tag for tag in tags if tag)

@@ -2,6 +2,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 
 import numpy as np
 import pytest
@@ -69,21 +70,9 @@ class TestSafetensorsService:
         # Read the metadata using our custom service
         read_metadata = service.read_metadata(test_filepath)
 
-        # Our service automatically adds hash computation
-        # Remove the hash field for comparison with original metadata
-        expected_metadata = dummy_metadata.copy()
-        read_metadata_without_hash = {
-            k: v for k, v in read_metadata.items() if k != "modelspec.hash_sha256"
-        }
-
-        # Verify hash was added and is in correct format
-        assert "modelspec.hash_sha256" in read_metadata
-        hash_value = read_metadata["modelspec.hash_sha256"]
-        assert hash_value.startswith("0x")
-        assert len(hash_value) == 66  # 0x + 64 hex chars
-
-        # Assert that the rest of the metadata is identical
-        assert read_metadata_without_hash == expected_metadata, (
+        # verifies: PRD-METAEDITOR-R01
+        # Reading returns the metadata exactly as stored, adding nothing
+        assert read_metadata == dummy_metadata, (
             "READ FAILED: The metadata read does not match the safetensors file format."
         )
 
@@ -275,17 +264,9 @@ class TestSafetensorsService:
         # Create file without metadata using safetensors directly
         save_file(dummy_tensors, test_filepath)  # No metadata parameter
 
-        # Should return only hash when no __metadata__ key exists
-        metadata = service.read_metadata(test_filepath)
-
-        # Should have exactly one key: the computed hash
-        assert len(metadata) == 1
-        assert "modelspec.hash_sha256" in metadata
-
-        # Verify hash format
-        hash_value = metadata["modelspec.hash_sha256"]
-        assert hash_value.startswith("0x")
-        assert len(hash_value) == 66  # 0x + 64 hex chars
+        # verifies: PRD-METAEDITOR-R01
+        # A file with no metadata reads as empty: nothing is added
+        assert service.read_metadata(test_filepath) == {}
 
     def test_shutdown_no_worker(self, service):
         """Test shutdown when no worker exists."""
@@ -358,14 +339,7 @@ class TestSafetensorsServiceAsync:
         # Verify metadata was actually written
         updated_metadata = service.read_metadata(test_filepath)
 
-        # Remove hash for comparison since our service adds it automatically
-        updated_metadata_without_hash = {
-            k: v for k, v in updated_metadata.items() if k != "modelspec.hash_sha256"
-        }
-        assert updated_metadata_without_hash == new_metadata
-
-        # Verify hash was added
-        assert "modelspec.hash_sha256" in updated_metadata
+        assert updated_metadata == new_metadata
 
     def test_write_metadata_async_already_running(
         self, service, dummy_tensors, dummy_metadata, test_filepath
@@ -432,179 +406,131 @@ class TestSafetensorsServiceAsync:
         # Verify metadata was written even without callbacks
         updated_metadata = service.read_metadata(test_filepath)
 
-        # Remove hash for comparison since our service adds it automatically
-        updated_metadata_without_hash = {
-            k: v for k, v in updated_metadata.items() if k != "modelspec.hash_sha256"
-        }
-        assert updated_metadata_without_hash == {"new": "data"}
-
-        # Verify hash was added
-        assert "modelspec.hash_sha256" in updated_metadata
+        assert updated_metadata == {"new": "data"}
 
 
 class TestSafetensorsServiceHashFunctionality:
-    """Test hash computation functionality specifically."""
+    """Hash computation: SHA-256 of the tensor data, never written on read."""
 
-    def test_hash_computation_consistency(
+    def test_reading_never_changes_stored_hash(self, service, dummy_tensors, test_dir):
+        """verifies: PRD-METAEDITOR-R01
+        verifies: PRD-METAEDITOR-R02
+
+        A wrong stored hash is returned as stored; only the user may change it.
+        """
+        test_filepath = os.path.join(test_dir, "mismatch_test.safetensors")
+        wrong = {"author": "Test", "modelspec.hash_sha256": "0x" + "0" * 64}
+        save_file(dummy_tensors, test_filepath, metadata=wrong)
+
+        assert service.read_metadata(test_filepath) == wrong
+
+    def test_hash_format_and_consistency(
         self, service, dummy_tensors, dummy_metadata, test_filepath
     ):
-        """Test that hash computation is consistent across multiple calls."""
-        # Create test file
         save_file(dummy_tensors, test_filepath, metadata=dummy_metadata)
 
-        # Read metadata multiple times
-        metadata1 = service.read_metadata(test_filepath)
-        metadata2 = service.read_metadata(test_filepath)
-        metadata3 = service.read_metadata(test_filepath)
+        hash1 = service.calculate_hash(test_filepath)
+        hash2 = service.calculate_hash(test_filepath)
 
-        # Hash should be consistent
-        hash1 = metadata1["modelspec.hash_sha256"]
-        hash2 = metadata2["modelspec.hash_sha256"]
-        hash3 = metadata3["modelspec.hash_sha256"]
-
-        assert hash1 == hash2 == hash3
+        assert hash1 == hash2
+        assert hash1 is not None
         assert hash1.startswith("0x")
         assert len(hash1) == 66  # 0x + 64 hex chars
-        assert all(c in "0123456789abcdef" for c in hash1[2:])  # All lowercase hex
+        assert all(c in "0123456789abcdef" for c in hash1[2:])
 
-    def test_hash_format_validation(
+    def test_hash_covers_tensor_data_only(self, service, dummy_tensors, test_dir):
+        """The hash depends on the tensor data, not on the metadata."""
+        path1 = os.path.join(test_dir, "a.safetensors")
+        path2 = os.path.join(test_dir, "b.safetensors")
+        path3 = os.path.join(test_dir, "c.safetensors")
+        save_file(dummy_tensors, path1, metadata={"author": "A"})
+        save_file(dummy_tensors, path2, metadata={"author": "Someone else"})
+        save_file({"weight1": np.array([9, 9, 9])}, path3, metadata={"author": "A"})
+
+        assert service.calculate_hash(path1) == service.calculate_hash(path2)
+        assert service.calculate_hash(path1) != service.calculate_hash(path3)
+
+    def test_hash_unchanged_by_write(
         self, service, dummy_tensors, dummy_metadata, test_filepath
     ):
-        """Test that computed hash follows ModelSpec format."""
         save_file(dummy_tensors, test_filepath, metadata=dummy_metadata)
-        metadata = service.read_metadata(test_filepath)
+        initial_hash = service.calculate_hash(test_filepath)
 
-        hash_value = metadata["modelspec.hash_sha256"]
+        service.write_metadata(test_filepath, {"author": "New Author"})
 
-        # Verify ModelSpec format: 0x prefix + lowercase hex
-        assert hash_value.startswith("0x")
-        assert len(hash_value) == 66  # 0x + 64 hex characters
+        assert service.calculate_hash(test_filepath) == initial_hash
 
-        # Verify all characters after 0x are lowercase hexadecimal
-        hex_part = hash_value[2:]
-        assert all(c in "0123456789abcdef" for c in hex_part)
+    def test_hash_reports_progress_while_it_runs(self, service, test_filepath):
+        """verifies: PRD-METAEDITOR-R11"""
+        tensors = {"weight": np.arange(4096, dtype=np.float32)}  # 16 KiB
+        save_file(tensors, test_filepath)
+        service.HASH_CHUNK_SIZE = 1024
 
-        # Verify no uppercase characters
-        assert hex_part == hex_part.lower()
+        progress: list = []
+        service.calculate_hash(test_filepath, progress_callback=progress.append)
 
-    def test_hash_mismatch_warning(self, caplog, service, dummy_tensors, test_dir):
-        """Test that hash mismatches are logged as warnings."""
-        test_filepath = os.path.join(test_dir, "mismatch_test.safetensors")
+        # Progress rises step by step while hashing, not only at the end
+        assert len([p for p in progress if 0 < p < 100]) >= 10
+        assert progress == sorted(progress)
+        assert progress[-1] == 100
 
-        # Create a file with correct metadata but incorrect hash
-        wrong_hash_metadata = {
-            "author": "Test",
-            "modelspec.hash_sha256": "0xwrongwrongwrongwrongwrongwrongwrongwrongwrongwrongwrongwrong",
-        }
-        save_file(dummy_tensors, test_filepath, metadata=wrong_hash_metadata)
-
-        # Read the file - should log a warning about hash mismatch
-        with caplog.at_level(logging.WARNING):
-            metadata = service.read_metadata(test_filepath)
-
-        # Should have logged a hash mismatch warning
-        assert any("Hash mismatch" in record.message for record in caplog.records)
-
-        # Should still return the correct computed hash
-        assert "modelspec.hash_sha256" in metadata
-        assert (
-            metadata["modelspec.hash_sha256"]
-            != wrong_hash_metadata["modelspec.hash_sha256"]
-        )
-        assert metadata["modelspec.hash_sha256"].startswith("0x")
-
-    def test_hash_computation_with_different_tensor_data(
-        self, service, dummy_metadata, test_dir
-    ):
-        """Test that different tensor data produces different hashes."""
-        test_filepath1 = os.path.join(test_dir, "tensors1.safetensors")
-        test_filepath2 = os.path.join(test_dir, "tensors2.safetensors")
-
-        # Create two files with different tensor data
-        tensors1 = {"weight": np.array([1, 2, 3])}
-        tensors2 = {"weight": np.array([4, 5, 6])}
-
-        save_file(tensors1, test_filepath1, metadata=dummy_metadata)
-        save_file(tensors2, test_filepath2, metadata=dummy_metadata)
-
-        # Read metadata from both files
-        metadata1 = service.read_metadata(test_filepath1)
-        metadata2 = service.read_metadata(test_filepath2)
-
-        # Hashes should be different for different tensor data
-        hash1 = metadata1["modelspec.hash_sha256"]
-        hash2 = metadata2["modelspec.hash_sha256"]
-
-        assert hash1 != hash2
-        assert hash1.startswith("0x")
-        assert hash2.startswith("0x")
-
-    def test_hash_computation_error_handling(
-        self, caplog, mocker, service, dummy_tensors, dummy_metadata, test_filepath
-    ):
-        """Test error handling during hash computation."""
-        save_file(dummy_tensors, test_filepath, metadata=dummy_metadata)
-
-        # Mock hashlib to raise an error
-        mocker.patch(
-            "hashlib.sha256", side_effect=RuntimeError("Hash computation failed")
-        )
-
-        # Should still return metadata without crashing, but log a warning
-        with caplog.at_level(logging.WARNING):
-            metadata = service.read_metadata(test_filepath)
-
-        # Should have logged a warning about hash computation failure
-        assert any(
-            "Could not compute hash for file" in record.message
-            for record in caplog.records
-        )
-
-        # Should still return the other metadata
-        assert "author" in metadata  # Original metadata should still be present
-
-        # Hash field should not be present due to computation error
-        assert "modelspec.hash_sha256" not in metadata
-
-    def test_hash_preserved_during_write(
+    def test_hash_can_be_cancelled(
         self, service, dummy_tensors, dummy_metadata, test_filepath
     ):
-        """Test that hash is properly updated when metadata is written."""
-        # Create initial file
         save_file(dummy_tensors, test_filepath, metadata=dummy_metadata)
 
-        # Read to get initial hash
-        initial_metadata = service.read_metadata(test_filepath)
-        initial_hash = initial_metadata["modelspec.hash_sha256"]
+        assert service.calculate_hash(test_filepath, is_cancelled=lambda: True) is None
 
-        # Write new metadata (tensor data unchanged)
-        new_metadata = {"author": "New Author", "version": "2.0"}
-        service.write_metadata(test_filepath, new_metadata)
-
-        # Read again - hash should be the same since tensor data didn't change
-        updated_metadata = service.read_metadata(test_filepath)
-        updated_hash = updated_metadata["modelspec.hash_sha256"]
-
-        # Hash should be identical (same tensor data)
-        assert updated_hash == initial_hash
-
-        # But other metadata should be updated
-        assert updated_metadata["author"] == "New Author"
-        assert updated_metadata["version"] == "2.0"
-
-    def test_direct_hash_calculation_method(
-        self, service, dummy_tensors, dummy_metadata, test_filepath
+    def test_hash_async_runs_off_the_ui_thread(
+        self, service, dummy_tensors, dummy_metadata, test_filepath, qtbot
     ):
-        """Test the _calculate_hash method directly."""
+        """verifies: PRD-METAEDITOR-R11"""
         save_file(dummy_tensors, test_filepath, metadata=dummy_metadata)
+        expected = service.calculate_hash(test_filepath)
 
-        # Call the private method directly
-        computed_hash = service._calculate_hash(test_filepath)
+        hashing_threads: list = []
+        calculate_hash = service.calculate_hash
 
-        # Verify format
-        assert computed_hash.startswith("0x")
-        assert len(computed_hash) == 66
+        def spy(*args, **kwargs):
+            hashing_threads.append(threading.get_ident())
+            return calculate_hash(*args, **kwargs)
 
-        # Should match what read_metadata returns
-        metadata = service.read_metadata(test_filepath)
-        assert metadata["modelspec.hash_sha256"] == computed_hash
+        service.calculate_hash = spy
+        results: list = []
+
+        service.compute_hash_async(
+            test_filepath,
+            success_callback=lambda path, value: results.append((path, value)),
+        )
+        qtbot.waitUntil(lambda: bool(results), timeout=5000)
+        service.cancel_hash()
+
+        assert results == [(test_filepath, expected)]
+        assert hashing_threads
+        assert threading.get_ident() not in hashing_threads
+
+    def test_hashes_match_only_exact_modelspec_format(self, service):
+        computed = "0x" + "ab" * 32
+        assert service.hashes_match(computed, computed)
+        assert not service.hashes_match(computed.upper(), computed)
+        assert not service.hashes_match("", computed)
+        assert not service.hashes_match(None, computed)
+
+
+class TestWriteStringValues:
+    def test_non_string_values_are_written_as_strings(
+        self, service, dummy_tensors, test_filepath
+    ):
+        """verifies: PRD-METAEDITOR-R06
+        verifies: PRD-METAEDITOR-R12
+        """
+        save_file(dummy_tensors, test_filepath, metadata={"author": "A"})
+
+        service.write_metadata(
+            test_filepath, {"author": "A", "modelspec.tags": ["a", "b"], "steps": 3}
+        )
+
+        # The official library only reads string-to-string metadata
+        with safe_open(test_filepath, framework="numpy") as f:
+            metadata = f.metadata()
+        assert metadata == {"author": "A", "modelspec.tags": '["a", "b"]', "steps": "3"}

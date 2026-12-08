@@ -1,8 +1,9 @@
 import base64
+import json
 from enum import Enum
 from importlib import resources
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import QImageWriter, QPixmap
@@ -12,6 +13,22 @@ class ModelType(Enum):
     UNKNOWN = "Unknown"
     IMAGE_GENERATION = "Image Generation"
     TEXT_PREDICTION = "Text Prediction"
+
+
+def metadata_value_as_string(value: Any) -> str:
+    """A metadata value as the string it is written as: itself if a string,
+    otherwise its JSON text."""
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, ensure_ascii=False)
+    except TypeError, ValueError:
+        return str(value)
+
+
+def non_string_keys(metadata: Dict[str, Any]) -> List[str]:
+    """Keys whose values are not strings, which saving will turn into text."""
+    return sorted(key for key, value in metadata.items() if not isinstance(value, str))
 
 
 def get_project_root(start_path: Optional[Path] = None) -> Path:
