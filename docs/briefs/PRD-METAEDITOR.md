@@ -33,7 +33,12 @@ MetaEditor Safetensors opens one model file at a time and shows its metadata as 
 
 ## Flows
 
-None are written yet. The flows this product needs are: open a model file, edit metadata in the form, manage custom fields, set the thumbnail, view and edit the raw metadata, and save.
+- `FLOW-OPEN-FILE`: open a model file.
+- `FLOW-EDIT-FORM`: edit metadata in the form.
+- `FLOW-CUSTOM-FIELDS`: manage custom fields.
+- `FLOW-SET-THUMBNAIL`: set the thumbnail.
+- `FLOW-RAW-METADATA`: view and edit the raw metadata.
+- `FLOW-SAVE`: save.
 
 ## Requirements
 
@@ -63,9 +68,10 @@ None are written yet. The flows this product needs are: open a model file, edit 
 
 ## Open questions
 
-- Should a thumbnail be resized or limited in size, since a large image enlarges every save of the metadata?
+None.
 
 ## Changes
 
+- 2026-12-08: planning pass writing the flow briefs, now listed under Flows. Closes the thumbnail question on the owner's decision: above a size limit the product warns and offers to downscale, and never resizes without asking; `FLOW-SET-THUMBNAIL` sets the limit at 256 pixels on the longer side, after ModelSpec 1.0.1's recommendation. No requirement changed.
 - 2026-12-07: planning pass on the owner's decisions. Model type is shown, never stored (added R14). A value that is not a string is kept as its JSON text and the user is told (retired R05, added R12 and R13). Compliance follows ModelSpec 1.0.1, and the version field is written only when the user sets it (added R15 and R16). Closes the two open questions on model type and ModelSpec version.
 - 2026-12-07: created from the owner's answers and a survey of the existing app.
