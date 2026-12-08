@@ -101,9 +101,13 @@ smoke_only = {
     for name in (entry[0] for entry in smoke.pure)
     if name not in app_modules and name.split(".")[0] not in ("tests", "smoke")
 }
-app_binaries = {entry[0] for entry in app.binaries}
-smoke_binaries = [entry for entry in smoke.binaries if entry[0] not in app_binaries]
-not_test = [entry[0] for entry in smoke_binaries if "Test" not in entry[0]]
+# QtTest's files: its libraries, and on macOS its framework's symlinks, which
+# PyInstaller lists with the data files.
+app_files = {entry[0] for entry in app.binaries + app.datas}
+smoke_extra = [
+    entry for entry in smoke.binaries + smoke.datas if entry[0] not in app_files
+]
+not_test = [entry[0] for entry in smoke_extra if "Test" not in entry[0]]
 if smoke_only or not_test:
     raise SystemExit(
         f"the smoke loads what the app does not bundle: {sorted(smoke_only) + not_test}"
@@ -144,4 +148,4 @@ smoke_exe = EXE(  # noqa: F821
     console=True,
     upx=False,
 )
-COLLECT(smoke_exe, binaries + smoke_binaries, datas, name="smoke", upx=False)  # noqa: F821
+COLLECT(smoke_exe, binaries + smoke_extra, datas, name="smoke", upx=False)  # noqa: F821
