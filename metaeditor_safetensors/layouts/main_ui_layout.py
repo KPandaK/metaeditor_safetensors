@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QProgressBar,
     QPushButton,
-    QScrollArea,
     QSizePolicy,
     QSpacerItem,
     QTextEdit,
@@ -34,6 +33,7 @@ from ..widgets.collapsible_section import CollapsibleSection
 from ..widgets.custom_fields_list import CustomFieldsList
 from ..widgets.image_widget import ImageWidget
 from ..widgets.optional_date_time_edit import OptionalDateTimeEdit
+from ..widgets.vertical_scroll_area import VerticalScrollArea
 
 
 def create_size_policy_for_widget(
@@ -61,20 +61,9 @@ class Ui_EditorPanel(object):
         horizontal_layout = QHBoxLayout()
 
         # Left column: the form's sections, scrolled when the window is shorter
-        self.form_scroll_area = QScrollArea(panel)
+        self.form_scroll_area = VerticalScrollArea(panel)
         self.form_scroll_area.setObjectName("formScrollArea")
-        self.form_scroll_area.setWidgetResizable(True)
         self.form_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
-        # The theme borders every scroll area; the form sits flush with the panel
-        self.form_scroll_area.setStyleSheet(
-            "#formScrollArea { border: none; background: transparent; }"
-        )
-        self.form_scroll_area.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
-        self.form_scroll_area.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded
-        )
 
         form_column = QWidget()
         form_column.setObjectName("formColumn")
