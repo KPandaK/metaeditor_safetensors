@@ -20,7 +20,7 @@ A model file is open. The user chooses File > Save (Ctrl+S) or File > Save As (C
 ## Steps
 
 1. **Save.** The product writes the metadata it holds to the open file. **Save As.** The user picks where to write; the dialog starts in the open file's folder, and `.safetensors` is added to a name that lacks it. Save As writes even with no unsaved changes, so it can make a copy.
-2. While the write runs, the form cannot be edited, a progress bar shows how far it has got, and the status bar says where it is saving. A hash check still running pauses and picks up again once the save ends.
+2. While the write runs, the form cannot be edited, a progress bar shows how far it has got, and the status bar says where it is saving. A hash check still running stops; once the save ends, the product checks the open file again from the start, unless it is going on to open another file or close.
 3. When the write succeeds, the status bar says where it saved, the window shows no unsaved changes, and every value the product holds is the string it wrote, so the notice about values that are not strings is gone. After Save As, the new file is the open file and joins the recent files; the file it was written from is unchanged.
 4. If the save was chosen in the unsaved-changes prompt, the product then goes on to open the other file or close.
 
@@ -36,15 +36,18 @@ A model file is open. The user chooses File > Save (Ctrl+S) or File > Save As (C
 - **FLOW-SAVE-R01**: When the user saves with unsaved changes, the product shall write the metadata it holds to the open file and, once the write succeeds, show no unsaved changes.
 - **FLOW-SAVE-R02**: When the user saves with no file open, the product shall say to open a file first.
 - **FLOW-SAVE-R03**: When the user chooses Save with no unsaved changes, the product shall say there are no changes to save and write nothing.
-- **FLOW-SAVE-R04**: While a save runs, the product shall not let the user edit the form or start another save.
-- **FLOW-SAVE-R05**: When a save fails, the product shall say it failed and keep the unsaved changes.
+- **FLOW-SAVE-R04**: While a save runs, the product shall not let the user edit the form.
+- **FLOW-SAVE-R05**: When a save fails, the product shall keep the unsaved changes.
 - **FLOW-SAVE-R06**: When a save succeeds, the product shall hold every value as the string it wrote and no longer show the notice about values that are not strings.
-- **FLOW-SAVE-R07**: When the user saves as a new file, the product shall write the metadata it holds with the open file's tensor data to the new file, leave the open file unchanged, and make the new file the open file once the write succeeds.
+- **FLOW-SAVE-R07**: When the user saves as a new file, the product shall write the metadata it holds to the new file and leave the open file unchanged.
 - **FLOW-SAVE-R08**: When the user saves as a name that does not end in `.safetensors`, the product shall add it.
 - **FLOW-SAVE-R09**: When a save as fails, the product shall keep the file it was saving from as the open file.
 - **FLOW-SAVE-R10**: When a save as succeeds, the product shall put the new file first in the recent files.
-- **FLOW-SAVE-R11**: When the user chooses Save in the unsaved-changes prompt, the product shall open the other file or close only after the save succeeds, and do neither when it fails.
-- **FLOW-SAVE-R12**: When a save interrupts the hash check, the product shall finish the check once the save ends.
+- **FLOW-SAVE-R11**: When the user chooses Save in the unsaved-changes prompt and the save succeeds, the product shall then open the other file or close.
+- **FLOW-SAVE-R12**: When a save stops the hash check and the product stays on the same file, it shall check the hash again once the save ends.
+- **FLOW-SAVE-R13**: While a save runs, the product shall not start another save and shall say one is in progress.
+- **FLOW-SAVE-R14**: When a save as succeeds, the product shall make the new file the open file.
+- **FLOW-SAVE-R15**: When the user chooses Save in the unsaved-changes prompt and the save fails, the product shall neither open the other file nor close.
 
 ## Out of scope
 
@@ -57,4 +60,4 @@ None.
 
 ## Changes
 
-- 2026-12-08: created from the app as built. Ready, not built: R02, R03, R04, R08 and R10 have no test yet.
+- 2026-12-08: created from the app as built; review split R04, R07 and R11 (adding R13 to R15), dropped what PRD-METAEDITOR-R03 and R04 already say, and corrected R12: the hash check starts again rather than resuming. Ready, not built: R02, R03, R04, R08, R10, R13 and R15 have no test yet.

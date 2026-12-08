@@ -19,7 +19,7 @@ A model file is open and no save is running. The user chooses View Raw Metadata 
 
 ## Steps
 
-1. The raw metadata view opens over the main window and shows the metadata the product holds now, unsaved edits included, as one JSON object. Every value is shown in full, the thumbnail too, as the string saving will write: a value that is not a string appears as its JSON text, in quotes, and the notice PRD-METAEDITOR-R13 requires still names it.
+1. The raw metadata view opens over the main window and shows the metadata the product holds now, unsaved changes included, as one JSON object. Every value is shown in full, the thumbnail too, as the string saving will write: a value that is not a string appears as its JSON text, in quotes, and the notice PRD-METAEDITOR-R13 requires still names it.
 2. While the view is open, the form and the rest of the main window wait: only the raw metadata view can be edited, so the two never hold different edits.
 3. The user reads, and may edit the text: change a value, add or remove a key, or rename one. This is also where the user edits ModelSpec fields the form does not show, such as the architecture or the implementation.
 4. The user applies. The product checks the text (see Variations and errors). If it is accepted, the view closes, and the form, the custom fields list (`FLOW-CUSTOM-FIELDS`) and the compliance status show the result. Only what the user changed in the text changes: a key left as it was shown keeps the value the product held, so a value that was not a string is still saved as PRD-METAEDITOR-R12 says.
@@ -35,9 +35,9 @@ In each case below the product refuses the whole apply: the view stays open with
 - **Valid JSON that is not one object of keys and values.** The product says it must be one object.
 - **A value that is not a string.** The product names the key and says every value must be text, as PRD-METAEDITOR-R06 requires of what is saved.
 - **The same key twice.** The product names the key.
-- **A key that is empty or only spaces.** The product says a key is needed.
+- **A key the user added or renamed that is empty or has spaces at either end.** The product says so. Keys already in the metadata are left as they are, whatever they hold.
 
-The view takes keys and values exactly as written, spaces and empty values included: it is the literal metadata. It does not check ModelSpec formats; a value the ModelSpec would reject is accepted, and the compliance status names it (PRD-METAEDITOR-R08).
+The view takes keys and values exactly as written, empty values included: it is the literal metadata. Unlike the custom fields list, it accepts ModelSpec fields, since it is where the form's missing ones are edited. It does not check ModelSpec formats; a value the ModelSpec would reject is accepted, and the compliance status names it (PRD-METAEDITOR-R08).
 
 ## States
 
@@ -57,20 +57,20 @@ stateDiagram-v2
 
 ## Requirements
 
-- **FLOW-RAW-METADATA-R01**: When the user opens the raw metadata view, the product shall show every key and value of the metadata it holds, unsaved edits included, as one JSON object.
-- **FLOW-RAW-METADATA-R02**: The product shall show each value in the raw metadata view as the string saving will write, a value that is not a string as its JSON text.
+- **FLOW-RAW-METADATA-R01**: When the user opens the raw metadata view, the product shall show every key and value of the metadata it holds, unsaved changes included, as one JSON object.
+- **FLOW-RAW-METADATA-R02**: The product shall show a value that is not a string in the raw metadata view as a JSON string holding its JSON text.
 - **FLOW-RAW-METADATA-R03**: While the raw metadata view is open, the product shall not let the user edit the form.
 - **FLOW-RAW-METADATA-R04**: When the user applies text that is not valid JSON, the product shall keep the view open with the text, give the line and column of the error, and leave the metadata unchanged.
 - **FLOW-RAW-METADATA-R05**: When the user applies valid JSON that is not a single object, the product shall refuse it, say it must be one object, and leave the metadata unchanged.
 - **FLOW-RAW-METADATA-R06**: When the user applies text with a value that is not a string, the product shall refuse it, name the key, and leave the metadata unchanged.
 - **FLOW-RAW-METADATA-R07**: When the user applies text that holds a key twice, the product shall refuse it, name the key, and leave the metadata unchanged.
-- **FLOW-RAW-METADATA-R08**: When the user applies text with a key that is empty or only spaces, the product shall refuse it and leave the metadata unchanged.
+- **FLOW-RAW-METADATA-R08**: When the user applies text in which a key they added or renamed is empty or has spaces at either end, the product shall refuse it, say so, and leave the metadata unchanged.
 - **FLOW-RAW-METADATA-R09**: When the user applies accepted text, the product shall change exactly the keys the user added, removed or gave a different value from what the view showed, and keep every other key with the value it held.
-- **FLOW-RAW-METADATA-R10**: When the user applies accepted text, the product shall hold its keys and values exactly as written, spaces and empty values included.
+- **FLOW-RAW-METADATA-R10**: When the user applies accepted text, the product shall hold its keys and values exactly as written, empty values included.
 - **FLOW-RAW-METADATA-R11**: When an apply changes the metadata, the product shall show unsaved changes and show the result in the form, the custom fields list and the compliance status.
 - **FLOW-RAW-METADATA-R12**: When an apply changes nothing, the product shall leave unsaved changes as they were.
 - **FLOW-RAW-METADATA-R13**: When the user applies a value the ModelSpec does not allow for its field, the product shall accept it and the compliance status shall name the field.
-- **FLOW-RAW-METADATA-R14**: When the user closes the raw metadata view with edits not applied, the product shall ask whether to discard them, and going back shall keep the edits.
+- **FLOW-RAW-METADATA-R14**: When the user closes the raw metadata view while its text differs from what it showed when opened, the product shall ask whether to discard them, and going back shall keep the edits.
 - **FLOW-RAW-METADATA-R15**: While no file is open or a save runs, the product shall not open the raw metadata view.
 
 ## Out of scope
@@ -85,4 +85,5 @@ None.
 
 ## Changes
 
+- 2026-12-08: review pass before merge. R08 refuses only added or renamed keys that are empty or have spaces at either end, so the view and the custom fields list never create keys the other cannot; R10 no longer keeps such spaces; R14 asks only when the text differs from what was shown; R02 states only what PRD-METAEDITOR-R13 does not.
 - 2026-12-08: created, ready. The view is modal, so it and the form never hold different edits. It accepts only one JSON object of string keys and string values, refusing the whole apply otherwise; an apply changes only what the user changed in the text, so values that are not strings keep PRD-METAEDITOR-R12's handling.

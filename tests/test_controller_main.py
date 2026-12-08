@@ -342,7 +342,7 @@ def test_failed_save_as_keeps_the_open_file(app, qtbot, make_file, mocker, tmp_p
 def test_save_as_moves_to_the_new_file_after_success(
     app, qtbot, make_file, mocker, tmp_path
 ):
-    # verifies: FLOW-SAVE-R07
+    # verifies: FLOW-SAVE-R07, verifies: FLOW-SAVE-R14
     path = make_file("model.safetensors", {"modelspec.title": "T"})
     open_and_check(app, qtbot, path)
     app._view.ui.title_edit.setText("Changed")

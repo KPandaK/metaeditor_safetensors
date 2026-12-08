@@ -29,9 +29,7 @@ def test_missing_or_unreadable_date_shows_no_date():
 
 
 def test_no_date_writes_nothing():
-    """verifies: PRD-METAEDITOR-R01
-    verifies: FLOW-EDIT-FORM-R04
-    """
+    """verifies: PRD-METAEDITOR-R01"""
     assert datetime_to_iso_string(NO_DATE) == ""
 
 

@@ -96,7 +96,7 @@ def test_persistence_across_instances(temp_config_file):
 
 def test_max_recent_files_limit(temp_config_file):
     """Test that recent files list respects the maximum limit.
-    verifies: FLOW-OPEN-FILE-R04
+    verifies: FLOW-OPEN-FILE-R10
     """
     config_service = ConfigService(temp_config_file)
 
@@ -164,7 +164,7 @@ def test_theme_preference_validation(temp_config_file):
 
 def test_recent_files_duplicate_handling(temp_config_file):
     """Test that adding duplicate files moves them to the front.
-    verifies: FLOW-OPEN-FILE-R04
+    verifies: FLOW-OPEN-FILE-R10
     """
     config_service = ConfigService(temp_config_file)
 
