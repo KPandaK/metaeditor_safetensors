@@ -24,6 +24,11 @@ DATAS = [
     *copy_metadata("metaeditor_safetensors"),
 ]
 
+# Linux libraries arrive with their debug symbols (libpython alone is 31 MiB);
+# stripping them elsewhere would break macOS signatures and is not done on
+# Windows.
+STRIP = sys.platform.startswith("linux")
+
 EXCLUDES = [
     "tkinter",
     "unittest",
@@ -123,9 +128,10 @@ app_exe = EXE(  # noqa: F821
     name=NAME,
     console=False,
     upx=False,
+    strip=STRIP,
     icon=str(ROOT / "assets" / "icon.ico") if sys.platform == "win32" else None,
 )
-app_dir = COLLECT(app_exe, binaries, datas, name=NAME, upx=False)  # noqa: F821
+app_dir = COLLECT(app_exe, binaries, datas, name=NAME, upx=False, strip=STRIP)  # noqa: F821
 
 if sys.platform == "darwin":
     BUNDLE(  # noqa: F821
@@ -147,5 +153,8 @@ smoke_exe = EXE(  # noqa: F821
     name="smoke",
     console=True,
     upx=False,
+    strip=STRIP,
 )
-COLLECT(smoke_exe, binaries + smoke_extra, datas, name="smoke", upx=False)  # noqa: F821
+COLLECT(  # noqa: F821
+    smoke_exe, binaries + smoke_extra, datas, name="smoke", upx=False, strip=STRIP
+)
