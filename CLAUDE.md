@@ -36,7 +36,7 @@ Bring the owner one of their calls in plain English first: what goes wrong, for 
 
 ## Stack
 
-Python 3.14 (ADR 0004) with PySide6 (Qt for Python), a desktop app for Windows, macOS and Linux, laid out as models, views, layouts, controllers, services and widgets under `metaeditor_safetensors/`. Poetry manages dependencies and the `justfile` holds the tasks: `just install`, `just compile` (regenerates `resources_rc.py` from `resources.qrc`; never edit the generated file), `just test` (pytest), and `just presub` (Ruff format and lint, mypy, tests) before committing. Read `docs/agents/development.md` before setting up, building or testing, or when a step fails. The architecture is the `ARCH-` brief once written; the reasons are in the ADRs.
+Python 3.14 (ADR 0004) with PySide6 (Qt for Python), a desktop app for Windows, macOS and Linux, laid out as models, views, layouts, controllers, services and widgets under `metaeditor_safetensors/`. Poetry manages dependencies and the `justfile` holds the tasks: `just install`, `just compile` (regenerates `resources_rc.py` from `resources.qrc`; never edit the generated file), `just test` (pytest), `just package` (the packaged build for this OS, ADR 0006), and `just presub` (Ruff format and lint, mypy, tests) before committing. Read `docs/agents/development.md` before setting up, building or testing, or when a step fails. The architecture is the `ARCH-` brief once written; the reasons are in the ADRs.
 
 ## Writing for agents
 

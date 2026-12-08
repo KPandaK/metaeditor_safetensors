@@ -6,12 +6,14 @@ Read this before setting up a checkout, running the app or tests, or when a buil
 
 - Python 3.14, Poetry, and `just` (`winget install casey.just` on Windows).
 - `just install` runs `poetry install --with dev`. It can take several minutes: give it a timeout of 15 minutes or more. Run project tools through Poetry (`poetry run ...`) or the `just` tasks, which already do.
+- On Windows, PySide6's deepest files pass the 260-character path limit when the venv sits in Poetry's default cache under a long user folder. If `poetry install` fails with "No such file or directory" under `PySide6\qml`, set `POETRY_VIRTUALENVS_IN_PROJECT=true` and install again.
 - On Linux, PySide6 needs the Qt system libraries that the `lint-and-test-linux` job in `.github/workflows/ci.yml` installs with `apt-get`.
 
 ## Build and run
 
 - `just compile` regenerates `metaeditor_safetensors/resources_rc.py` from `resources.qrc`. Run it after changing anything under `assets/` or `resources.qrc`; change those sources, never the generated file.
 - `just run` compiles, then starts the app.
+- `just package` builds the packaged build for this OS with PyInstaller (ADR 0006): the spec, its data files and its trim list are in `packaging/`. It smoke-tests the build offscreen, writes the archive to `build/release/` and prints its size. Give it a timeout of 10 minutes. A module the app imports only indirectly, or a new data file, goes in `packaging/metaeditor.spec`. The `Packaged build` workflow runs the same script on Windows, macOS and Linux for every pull request, and on a `v*` tag it attaches the archives to a draft release.
 
 ## Test and check
 
