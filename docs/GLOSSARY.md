@@ -21,3 +21,11 @@ Topic headings, then one line per term: `- **Term**: definition.` Keep a definit
 - **Thumbnail**: the preview image stored in the metadata as a data URI. *Not:* cover image, preview.
 - **Hash**: the SHA-256 of a model file's tensor data, stored as a ModelSpec field.
 - **Compliance status**: how far a file's metadata meets the ModelSpec: compliant, partial or not compliant, with the fields that are missing or invalid.
+
+## Editing
+
+- **Form**: the main window's fields for the ModelSpec fields a model creator most often sets, with the thumbnail and the custom fields list. *Not:* editor panel.
+- **Custom fields list**: the part of the form that lists every custom field with its key and value and lets the user add, edit and remove them.
+- **Raw metadata view**: the view that shows all of the metadata the product holds as one JSON object for the user to read and edit as text.
+- **Apply**: to put the edits made in the raw metadata view into the metadata the product holds.
+- **Unsaved changes**: the difference between the metadata the product holds and the file as it was last opened or saved; there are none once they match again. *Not:* dirty.
