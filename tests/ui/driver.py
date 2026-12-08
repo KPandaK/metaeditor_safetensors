@@ -152,6 +152,12 @@ class UiDriver:
         action.trigger()
         self.wait_until_idle()
 
+    def resize_window(self, width: int, height: int):
+        """Resize the window, as the user does by dragging its edge."""
+        self.view.resize(width, height)
+        QTest.qWait(50)
+        self.wait_until_settled()
+
     def scroll_to(self, name: str):
         """Scroll the form until the field shows, as with the scroll bar."""
         self.view.ui.form_scroll_area.ensureWidgetVisible(self.field(name))
