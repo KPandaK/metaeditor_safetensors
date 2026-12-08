@@ -234,6 +234,7 @@ def test_a_short_window_scrolls_the_form_to_its_last_field(ui, tmp_path):
     ui.wait_until_settled()
 
     assert ui.form_scroll_range > 0
+    assert ui.form_scroll_bar_shown
     assert not ui.field_fully_visible("license")
 
     ui.scroll_to("license")
@@ -253,3 +254,13 @@ def test_a_tall_window_shows_the_whole_form_without_scrolling(ui, tmp_path):
     assert ui.form_scroll_range == 0
     for name in FIELDS:
         assert ui.field_fully_visible(name), name
+
+
+def test_a_narrow_window_keeps_the_whole_width_of_the_form(ui, tmp_path):
+    ui.open(write_model_file(tmp_path / "good.safetensors", COMPLETE))
+    ui.resize_window(300, 500)
+    ui.screenshot("narrow-window")
+
+    assert ui.view.width() > 300  # the window stops at the form's minimum width
+    ui.scroll_to("license")
+    assert ui.field_fully_visible("license")

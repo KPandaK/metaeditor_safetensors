@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from typing import List, Optional
 
-from PySide6.QtCore import QAbstractAnimation, QPoint, QRect, Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QAction, QKeySequence, QTextDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -98,6 +98,11 @@ class UiDriver:
         """How far the form scrolls down; 0 when all of it fits."""
         return int(self.view.ui.form_scroll_area.verticalScrollBar().maximum())
 
+    @property
+    def form_scroll_bar_shown(self) -> bool:
+        """Whether the form shows its scroll bar."""
+        return bool(self.view.ui.form_scroll_area.verticalScrollBar().isVisible())
+
     def field_fully_visible(self, name: str) -> bool:
         """Whether the whole field shows in the form, none of it cut off."""
         widget = self.field(name)
@@ -153,15 +158,16 @@ class UiDriver:
         self.wait_until_idle()
 
     def resize_window(self, width: int, height: int):
-        """Resize the window, as the user does by dragging its edge."""
+        """Resize the window, as the user does by dragging its edge.
+
+        The window stops at its minimum size, as it does for the user.
+        """
         self.view.resize(width, height)
-        QTest.qWait(50)
         self.wait_until_settled()
 
     def scroll_to(self, name: str):
         """Scroll the form until the field shows, as with the scroll bar."""
         self.view.ui.form_scroll_area.ensureWidgetVisible(self.field(name))
-        QTest.qWait(50)
 
     def click_set_hash(self):
         QTest.mouseClick(self.view.set_hash_button, Qt.MouseButton.LeftButton)
@@ -194,20 +200,32 @@ class UiDriver:
         QTest.qWait(50)
 
     def wait_until_settled(self, timeout_ms: int = 2000):
-        """Wait until no form section is still expanding or collapsing."""
+        """Wait until no form section moves and the window's layout is done.
 
-        def moving():
-            return any(
-                section.animation.state() == QAbstractAnimation.State.Running
-                for section in self.view.findChildren(CollapsibleSection)
+        Done means the sizes of the window, the form's viewport and the form
+        stay the same across two passes of the event loop.
+        """
+        area = self.view.ui.form_scroll_area
+        sections = self.view.findChildren(CollapsibleSection)
+
+        def state():
+            return (
+                any(section.is_animating() for section in sections),
+                self.view.size(),
+                area.viewport().size(),
+                area.widget().size(),
+                area.verticalScrollBar().maximum(),
             )
 
-        waited = 0
-        while moving() and waited < timeout_ms:
-            QTest.qWait(25)
-            waited += 25
-        assert not moving(), "a section was still moving after %d ms" % timeout_ms
-        QTest.qWait(50)
+        waited, last = 0, None
+        while waited < timeout_ms:
+            QTest.qWait(10)
+            waited += 10
+            now = state()
+            if now == last and not now[0]:
+                return
+            last = now
+        raise AssertionError("the window was still changing after %d ms" % timeout_ms)
 
     def screenshot(self, name: str) -> Optional[Path]:
         """Save the window as UI_SHOTS/<name>.png when UI_SHOTS is set."""

@@ -1,7 +1,7 @@
 """The collapsible section asks its parent for the height it shows."""
 
 import pytest
-from PySide6.QtCore import QAbstractAnimation, QSize
+from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QWidget
 
 from metaeditor_safetensors.widgets.collapsible_section import CollapsibleSection
@@ -24,9 +24,7 @@ def section(qtbot):
 
 
 def _settle(qtbot, section):
-    qtbot.waitUntil(
-        lambda: section.animation.state() != QAbstractAnimation.State.Running
-    )
+    qtbot.waitUntil(lambda: not section.is_animating())
 
 
 def _header_only(section):

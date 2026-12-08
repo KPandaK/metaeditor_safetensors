@@ -171,13 +171,14 @@ class CollapsibleSection(QFrame):
     def minimumSizeHint(self):
         # Expanded, or animating: as tall as shown, so a parent scrolls rather
         # than squashing and clipping the content. Collapsed: the header only.
-        if self._expanded or self._is_animating():
+        if self._expanded or self.is_animating():
             return self.sizeHint()
         left, top, right, bottom = self._get_margins()
         header_height = self._get_header_height()
         return QSize(200, top + header_height + bottom)
 
-    def _is_animating(self):
+    def is_animating(self) -> bool:
+        """Whether the section is still expanding or collapsing."""
         return (
             hasattr(self, "animation")
             and self.animation.state() == QAbstractAnimation.State.Running
@@ -201,7 +202,7 @@ class CollapsibleSection(QFrame):
         if (
             self._expanded
             and hasattr(self, "content_widget")
-            and not self._is_animating()
+            and not self.is_animating()
         ):
             natural_height = self._natural_content_height()
             if natural_height > 0 and natural_height != self.get_content_height():
@@ -234,9 +235,7 @@ class CollapsibleSection(QFrame):
 
         # Calculate animation range
         start_height = self.get_content_height()
-        target_height = (
-            max(100, self.content_widget.sizeHint().height()) if expanded else 0
-        )
+        target_height = self._natural_content_height() if expanded else 0
 
         # Setup animation
         self.animation.setStartValue(start_height)
