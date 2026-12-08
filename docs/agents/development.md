@@ -16,7 +16,7 @@ Read this before setting up a checkout, running the app or tests, or when a buil
 ## Test and check
 
 - `just test` runs the pytest suite with coverage. One module: `poetry run pytest tests/test_service_config.py -v`.
-- On a machine without a display, set `QT_QPA_PLATFORM=offscreen`; CI on Linux also wraps the tests in `xvfb-run`.
+- Tests run on Qt's offscreen platform (`tests/conftest.py`), so no window opens on the owner's desktop. Run the app itself, or any script that builds a window, with `QT_QPA_PLATFORM=offscreen` too, unless the owner asks to watch it. CI on Linux also wraps the tests in `xvfb-run`.
 - A new feature or bug fix comes with a test for it.
 - `just presub` runs Ruff format, Ruff lint with fixes, mypy and the tests. Run it before committing; CI runs the same checks plus Bandit and pip-audit.
 - After a change to behavior, check it in the window with a scenario in `tests/ui/`: it drives the real app offscreen through `tests/ui/driver.py` (fields, shortcuts, menus, prompt answers) and cites the requirements it verifies. A new prompt, field or action gets a driver method first. Run `just ui-check` and read the screenshots it saves to `.scratch/ui/` to see what the window shows. Use these instead of controlling the desktop (ADR 0005).
