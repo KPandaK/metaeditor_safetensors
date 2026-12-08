@@ -1,20 +1,24 @@
 from PySide6.QtCore import (
     QCoreApplication,
     QSize,
+    Qt,
 )
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QComboBox,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpacerItem,
     QTextEdit,
     QVBoxLayout,
+    QWidget,
 )
 
 from ..services.utility import data_uri_to_pixmap, pixmap_to_data_uri
@@ -55,19 +59,36 @@ class Ui_EditorPanel(object):
         # Horizontal layout for the main content
         horizontal_layout = QHBoxLayout()
 
-        # Left column
-        left_column = QVBoxLayout()
+        # Left column: the form's sections, scrolled when the window is shorter
+        self.form_scroll_area = QScrollArea(panel)
+        self.form_scroll_area.setObjectName("formScrollArea")
+        self.form_scroll_area.setWidgetResizable(True)
+        self.form_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        # The theme borders every scroll area; the form sits flush with the panel
+        self.form_scroll_area.setStyleSheet(
+            "#formScrollArea { border: none; background: transparent; }"
+        )
+        self.form_scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.form_scroll_area.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+
+        form_column = QWidget()
+        form_column.setObjectName("formColumn")
+        left_column = QVBoxLayout(form_column)
         left_column.setContentsMargins(0, 8, 0, 0)
 
-        self.general_section = self._create_general_section(panel)
+        self.general_section = self._create_general_section(form_column)
         self.general_section.setExpanded(True)
         left_column.addWidget(self.general_section)
 
-        self.source_section = self._create_source_section(panel)
+        self.source_section = self._create_source_section(form_column)
         self.source_section.setExpanded(True)
         left_column.addWidget(self.source_section)
 
-        self.usage_section = self._create_usage_section(panel)
+        self.usage_section = self._create_usage_section(form_column)
         self.usage_section.setExpanded(True)
         left_column.addWidget(self.usage_section)
 
@@ -77,7 +98,8 @@ class Ui_EditorPanel(object):
             )
         )
 
-        horizontal_layout.addLayout(left_column)
+        self.form_scroll_area.setWidget(form_column)
+        horizontal_layout.addWidget(self.form_scroll_area)
 
         # Right column
         thumbnail_column = self._create_thumbnail(panel)

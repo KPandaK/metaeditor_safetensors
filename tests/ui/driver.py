@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from typing import List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QAbstractAnimation, QPoint, QRect, Qt
 from PySide6.QtGui import QAction, QKeySequence, QTextDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from metaeditor_safetensors.app import App, build_app
+from metaeditor_safetensors.widgets.collapsible_section import CollapsibleSection
 
 # The form's fields, by the name a scenario uses for them.
 FIELDS = {
@@ -92,6 +93,18 @@ class UiDriver:
     def field(self, name: str):
         return getattr(self.view.ui, FIELDS[name])
 
+    @property
+    def form_scroll_range(self) -> int:
+        """How far the form scrolls down; 0 when all of it fits."""
+        return int(self.view.ui.form_scroll_area.verticalScrollBar().maximum())
+
+    def field_fully_visible(self, name: str) -> bool:
+        """Whether the whole field shows in the form, none of it cut off."""
+        widget = self.field(name)
+        viewport = self.view.ui.form_scroll_area.viewport()
+        shown = QRect(widget.mapTo(viewport, QPoint(0, 0)), widget.size())
+        return bool(widget.isVisible() and viewport.rect().contains(shown))
+
     def text_of(self, name: str) -> str:
         widget = self.field(name)
         if isinstance(widget, (QTextEdit, QPlainTextEdit)):
@@ -139,6 +152,17 @@ class UiDriver:
         action.trigger()
         self.wait_until_idle()
 
+    def resize_window(self, width: int, height: int):
+        """Resize the window, as the user does by dragging its edge."""
+        self.view.resize(width, height)
+        QTest.qWait(50)
+        self.wait_until_settled()
+
+    def scroll_to(self, name: str):
+        """Scroll the form until the field shows, as with the scroll bar."""
+        self.view.ui.form_scroll_area.ensureWidgetVisible(self.field(name))
+        QTest.qWait(50)
+
     def click_set_hash(self):
         QTest.mouseClick(self.view.set_hash_button, Qt.MouseButton.LeftButton)
         self.wait_until_idle()
@@ -167,6 +191,22 @@ class UiDriver:
             QTest.qWait(25)
             waited += 25
         assert not busy(), "the app was still busy after %d ms" % timeout_ms
+        QTest.qWait(50)
+
+    def wait_until_settled(self, timeout_ms: int = 2000):
+        """Wait until no form section is still expanding or collapsing."""
+
+        def moving():
+            return any(
+                section.animation.state() == QAbstractAnimation.State.Running
+                for section in self.view.findChildren(CollapsibleSection)
+            )
+
+        waited = 0
+        while moving() and waited < timeout_ms:
+            QTest.qWait(25)
+            waited += 25
+        assert not moving(), "a section was still moving after %d ms" % timeout_ms
         QTest.qWait(50)
 
     def screenshot(self, name: str) -> Optional[Path]:
