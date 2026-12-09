@@ -1,13 +1,11 @@
 import logging
 from importlib.metadata import PackageNotFoundError, version
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QEvent, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QPalette
 from PySide6.QtWidgets import QApplication, QDialog
 
 from ..layouts.about_ui_layout import Ui_AboutDialog
-from ..models.theme import ThemeType
-from ..services.theme_service import ThemeService
 from ..widgets.clickable_image import ThemeMode
 
 logger = logging.getLogger(__name__)
@@ -21,18 +19,13 @@ def get_app_version():
 
 
 class AboutDialog(QDialog):
-    def __init__(self, theme_service: ThemeService, parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
-
-        self._theme_service = theme_service
+        # Each opening makes a new dialog; none should linger under the window
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
         self.ui = Ui_AboutDialog()
         self.ui.setup_ui(self)
-
-        # Ensure the dialog uses the current application stylesheet
-        app = QApplication.instance()
-        if isinstance(app, QApplication):
-            self.setStyleSheet(app.styleSheet())
 
         self.setWindowTitle("About")
         self.setFixedSize(690, 425)
@@ -52,22 +45,20 @@ class AboutDialog(QDialog):
         )
         self.ui.kofi_link.mousePressEvent = lambda event: self._open_kofi_link(event)
 
-        # Connect to theme changes
-        if self._theme_service:
-            self._theme_service.add_theme_changed_observer(self._update_link_buttons)
+        self._update_link_buttons()
 
-        # Initial setup based on current theme
-        self._update_link_buttons(self._theme_service.get_current_theme())
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        # The palette changes both when the app applies a theme stylesheet and
+        # when the OS switches light/dark, so follow it rather than the theme.
+        if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.StyleChange):
+            self._update_link_buttons()
 
-    def _update_link_buttons(self, theme):
-        if theme:
-            # Switch image based on theme category
-            if theme.config.category == ThemeType.DARK:
-                self.ui.github_link.setMode(ThemeMode.DARK)
-            else:
-                self.ui.github_link.setMode(ThemeMode.LIGHT)
+    def _update_link_buttons(self):
+        background = self.palette().color(QPalette.ColorRole.Window)
+        if background.lightness() < 128:
+            self.ui.github_link.setMode(ThemeMode.DARK)
         else:
-            # Default to light mode if we can't determine theme
             self.ui.github_link.setMode(ThemeMode.LIGHT)
 
     def _open_github_link(self, event):

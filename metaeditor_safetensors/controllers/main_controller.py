@@ -316,15 +316,7 @@ class MainController(QObject):
             self._view.set_status_message("Settings saved successfully", 2000)
 
     def on_about_requested(self):
-        if not self._theme_service:
-            self._view.set_status_message("Theme service not available", 3000)
-            return
-
-        # Create and configure about dialog
-        about_dialog = AboutDialog(self._theme_service, self._view)
-
-        # Show dialog
-        about_dialog.exec()
+        AboutDialog(self._view).exec()
 
     def _on_settings_theme_changed(self, theme_id: str):
         success = self._theme_service.apply_theme(theme_id)
