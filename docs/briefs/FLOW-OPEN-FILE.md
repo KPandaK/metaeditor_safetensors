@@ -23,7 +23,7 @@ The main window is showing, with or without a file open. When the product starts
 
 ## Steps
 
-1. If the metadata has unsaved changes, the product asks first (PRD-METAEDITOR-R10): save, discard or cancel. Cancel keeps the open file and its edits. Save opens the other file only once the save succeeds (`FLOW-SAVE`).
+1. A new custom field typed but not yet added is added first (FLOW-CUSTOM-FIELDS-R14); if its key is refused, the other file is not opened (FLOW-CUSTOM-FIELDS-R15). If the metadata then has unsaved changes, the product asks first (PRD-METAEDITOR-R10): save, discard or cancel. Cancel keeps the open file and its edits. Save opens the other file only once the save succeeds (`FLOW-SAVE`).
 2. The product reads the metadata and shows it: the form holds its ModelSpec fields, the custom fields list its custom fields, the window title its file name, the form its detected model type (PRD-METAEDITOR-R14), and the status bar its compliance status (PRD-METAEDITOR-R08). Values that are not strings are named by the notice PRD-METAEDITOR-R13 requires. The form can now be edited, and the file moves to the top of the recent files.
 3. The product checks the hash in the background, with a progress bar, while the user can already edit (PRD-METAEDITOR-R11).
 4. When the hash check ends, either the status bar says the file is loaded, or, when the stored hash is missing or wrong, it says so and offers Set Hash (PRD-METAEDITOR-R02). Set Hash holds the correct hash as an unsaved change; nothing is written until the user saves.
@@ -61,4 +61,5 @@ None.
 
 ## Changes
 
+- 2026-12-08: step 1 adds a typed new custom field before opening, to agree with FLOW-CUSTOM-FIELDS-R14 and R15.
 - 2026-12-08: created from the app as built. Ready, not built: R01, R03, R04, R05, R06, R07, R08, R09 and R11 have no test yet.
