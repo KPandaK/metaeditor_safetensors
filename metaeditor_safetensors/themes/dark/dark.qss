@@ -216,7 +216,6 @@ QSpinBox:disabled {
     color: #999999;
 }
 
-/** TODO: Down arrow is still missing, only shows as a dash */
 QComboBox {
     min-height: 24px;
     padding: 4px 8px 4px 8px;
@@ -234,6 +233,8 @@ QComboBox:disabled {
 }
 
 QComboBox::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
     width: 20px;
     border-left: 1px solid #454545;
     border-top-right-radius: 2px;
@@ -242,11 +243,11 @@ QComboBox::drop-down {
 }
 
 QComboBox::down-arrow {
-    width: 16;
-    height: 16;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-top: 4px solid #cccccc;
+    subcontrol-origin: content;
+    subcontrol-position: center;
+    image: url(:/assets/chevron-down.svg);
+    width: 10px;
+    height: 10px;
 }
 
 QComboBox QAbstractItemView {
@@ -383,19 +384,15 @@ QSpinBox::down-button {
 }
 
 QSpinBox::up-arrow {
-    width: 0;
-    height: 0;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-bottom: 4px solid #cccccc;
+    image: url(:/assets/chevron-up.svg);
+    width: 10px;
+    height: 10px;
 }
 
 QSpinBox::down-arrow {
-    width: 0;
-    height: 0;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-top: 4px solid #cccccc;
+    image: url(:/assets/chevron-down.svg);
+    width: 10px;
+    height: 10px;
 }
 
 /* 
@@ -670,21 +667,15 @@ QHeaderView::section:pressed {
 
 /* Sort indicators */
 QHeaderView::up-arrow {
-    width: 8px;
-    height: 8px;
-    image: none;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-bottom: 6px solid #cccccc;
+    image: url(:/assets/chevron-up.svg);
+    width: 10px;
+    height: 10px;
 }
 
 QHeaderView::down-arrow {
-    width: 8px;
-    height: 8px;
-    image: none;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-top: 6px solid #cccccc;
+    image: url(:/assets/chevron-down.svg);
+    width: 10px;
+    height: 10px;
 }
 
 /* Tree Widget specific styling */
@@ -853,6 +844,27 @@ QStatusBar::item {
 QStatusBar QWidget {
     margin: 0px;
     padding: 0px;
+}
+
+/* An outlined button on the blue bar, 20px tall including its border */
+QPushButton#SetHashButton {
+    min-height: 18px;
+    max-height: 18px;
+    margin: 0px 6px 0px 0px;
+    padding: 0px 10px;
+    border: 1px solid rgba(255, 255, 255, 178);
+    border-radius: 2px;
+    background-color: transparent;
+    color: #ffffff;
+    font-size: 12px;
+}
+
+QPushButton#SetHashButton:hover {
+    background-color: rgba(255, 255, 255, 38);
+}
+
+QPushButton#SetHashButton:pressed {
+    background-color: rgba(255, 255, 255, 64);
 }
 
 QToolTip {
