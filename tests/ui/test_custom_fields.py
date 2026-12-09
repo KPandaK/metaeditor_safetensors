@@ -205,7 +205,7 @@ def test_custom_fields_count_toward_compliance_never(ui, tmp_path):
     open_file(ui, tmp_path)
     before = ui.compliance_details
 
-    ui.add_custom_field("modelspec.not_a_field_either", "x")
+    ui.add_custom_field("my.extra", "x")
 
     assert ui.has_unsaved_changes
     assert ui.compliance_details == before
@@ -350,3 +350,28 @@ def test_a_new_field_typed_without_add_is_asked_about_before_closing(ui, tmp_pat
 
     assert ui.prompts == ["unsaved changes"]
     assert ui.view.isVisible()
+
+
+def test_a_new_key_under_the_modelspec_prefix_is_refused(ui, tmp_path):
+    """verifies: FLOW-CUSTOM-FIELDS-R13"""
+    path = open_file(ui, tmp_path)
+
+    ui.add_custom_field("modelspec.my_extra", "x")
+    ui.scroll_to_new_custom_field()
+    ui.screenshot("custom-field-modelspec-prefix")
+    message = (
+        'Keys starting with "modelspec." belong to the ModelSpec. Choose another key.'
+    )
+    assert ui.custom_field_error() == message
+    assert ui.new_custom_field == ("modelspec.my_extra", "x")
+
+    ui.rename_custom_field("my.notes", "modelspec.notes")
+    assert ui.custom_field_error("my.notes") == message
+    assert ui.app.model.get_all_data() == FILE
+
+    # A file's own key under the prefix stays listed and editable
+    ui.set_custom_value("modelspec.not_in_the_spec", "still mine")
+    ui.press("Ctrl+S")
+    saved = read_metadata(path)
+    assert saved["modelspec.not_in_the_spec"] == "still mine"
+    assert "modelspec.my_extra" not in saved

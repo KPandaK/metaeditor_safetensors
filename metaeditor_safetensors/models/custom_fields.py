@@ -4,6 +4,8 @@ from typing import Any, Collection, Dict, List, Optional, Tuple
 
 from .modelspec import ModelSpec
 
+MODELSPEC_PREFIX = "modelspec."
+
 
 def custom_fields(metadata: Dict[str, Any]) -> List[Tuple[str, Any]]:
     """Every custom field the metadata holds, as (key, value), in its order."""
@@ -27,14 +29,22 @@ def check_key(
     key = typed.strip()
     if not key:
         return key, "A key is needed."
+    if key == own_key:
+        # The field keeps its own key: no change
+        return key, None
     if key in ModelSpec.field_keys():
-        name = key.removeprefix("modelspec.")
+        name = key.removeprefix(MODELSPEC_PREFIX)
         where = (
             "Edit it in the form."
             if key in form_keys
             else "Edit it in the raw metadata view (View > View Raw Metadata)."
         )
         return key, f'"{key}" is the ModelSpec field {name}. {where}'
-    if key != own_key and key in held_keys:
+    if key.startswith(MODELSPEC_PREFIX):
+        return key, (
+            f'Keys starting with "{MODELSPEC_PREFIX}" belong to the ModelSpec. '
+            "Choose another key."
+        )
+    if key in held_keys:
         return key, f'The key "{key}" already exists.'
     return key, None

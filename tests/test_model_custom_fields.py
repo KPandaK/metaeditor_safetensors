@@ -63,6 +63,20 @@ def test_a_modelspec_key_is_refused_naming_where_to_edit_it():
     _, elsewhere = check_key("modelspec.architecture", HELD, FORM_KEYS)
     assert elsewhere is not None
     assert "architecture" in elsewhere and "raw metadata view" in elsewhere
-    # Compared exactly: other spellings and undefined modelspec. keys are custom
+    # Compared exactly: another spelling is a custom field
     assert check_key("Modelspec.Title", HELD, FORM_KEYS)[1] is None
-    assert check_key("modelspec.unknown", HELD, FORM_KEYS)[1] is None
+
+
+def test_a_new_key_under_the_modelspec_prefix_is_refused():
+    """verifies: FLOW-CUSTOM-FIELDS-R13"""
+    _, message = check_key(" modelspec.unknown ", HELD, FORM_KEYS)
+    assert message == (
+        'Keys starting with "modelspec." belong to the ModelSpec. Choose another key.'
+    )
+    # A field a file already holds under the prefix keeps its own key
+    held = {**HELD, "modelspec.unknown": "u"}
+    assert check_key(
+        "modelspec.unknown", held, FORM_KEYS, own_key="modelspec.unknown"
+    ) == ("modelspec.unknown", None)
+    # Only the exact prefix: another spelling is a custom field
+    assert check_key("Modelspec.unknown", HELD, FORM_KEYS)[1] is None
