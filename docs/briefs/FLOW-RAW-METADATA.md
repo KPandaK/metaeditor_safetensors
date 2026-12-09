@@ -19,7 +19,7 @@ A model file is open and no save is running. The user chooses View Raw Metadata 
 
 ## Steps
 
-1. The raw metadata view opens over the main window and shows the metadata the product holds now, unsaved changes included, as one JSON object. Every value is shown in full, the thumbnail too, as the string saving will write: a value that is not a string appears as its JSON text, in quotes, and the notice PRD-METAEDITOR-R13 requires still names it.
+1. Whatever is typed in the custom fields list and not yet entered is entered first, as for a save (FLOW-CUSTOM-FIELDS-R14, FLOW-CUSTOM-FIELDS-R16). A refused key does not stop the view from opening, since the list sends refused ModelSpec keys here: the product says it was refused and left out, and it stays typed in the list. The raw metadata view then opens over the main window and shows the metadata the product holds now, unsaved changes included, as one JSON object. Every value is shown in full, the thumbnail too, as the string saving will write: a value that is not a string appears as its JSON text, in quotes, and the notice PRD-METAEDITOR-R13 requires still names it.
 2. While the view is open, the form and the rest of the main window wait: only the raw metadata view can be edited, so the two never hold different edits.
 3. The user reads, and may edit the text: change a value, add or remove a key, or rename one. This is also where the user edits ModelSpec fields the form does not show, such as the architecture or the implementation.
 4. The user applies. The product checks the text (see Variations and errors). If it is accepted, the view closes, and the form, the custom fields list (`FLOW-CUSTOM-FIELDS`) and the compliance status show the result. Only what the user changed in the text changes: a key left as it was shown keeps the value the product held, so a value that was not a string is still saved as PRD-METAEDITOR-R12 says.
@@ -73,6 +73,8 @@ stateDiagram-v2
 - **FLOW-RAW-METADATA-R14**: When the user closes the raw metadata view while its text differs from what it showed when opened, the product shall ask whether to discard them, and going back shall keep the edits.
 - **FLOW-RAW-METADATA-R15**: While no file is open or a save runs, the product shall not open the raw metadata view.
 - **FLOW-RAW-METADATA-R16**: When the user applies text in which a key they added or renamed starts with `modelspec.` and is not a ModelSpec field's key, the product shall refuse it, name the key, and leave the metadata unchanged.
+- **FLOW-RAW-METADATA-R17**: When the user opens the raw metadata view while something typed in the custom fields list is not yet entered, the product shall first enter it as FLOW-CUSTOM-FIELDS-R14 and FLOW-CUSTOM-FIELDS-R16 say, so the view shows it.
+- **FLOW-RAW-METADATA-R18**: When a key entered as the raw metadata view opens is refused, the product shall say it was left out, keep it typed in the custom fields list, and open the view without it.
 
 ## Out of scope
 
@@ -86,4 +88,5 @@ None.
 
 ## Changes
 
+- 2026-12-08: added R17 and R18 from implementation (raw metadata, PR #73): what is typed in the custom fields list is entered before the view opens, and a refused key is left out rather than stopping the view, since FLOW-CUSTOM-FIELDS-R09 sends refused ModelSpec keys here. Adopting it is the orchestrator's judgment.
 - 2026-12-08: created, ready. The view is modal, so it and the form never hold different edits. It accepts only one JSON object of string keys and string values, refusing the whole apply otherwise; an apply changes only what the user changed in the text, so values that are not strings keep PRD-METAEDITOR-R12's handling. Added or renamed keys follow the custom fields list's rules on spaces and the `modelspec.` prefix, so neither creates a key the other would refuse; refusing undefined `modelspec.` keys is the owner's decision (2026-12-08).
