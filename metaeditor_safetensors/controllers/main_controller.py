@@ -196,7 +196,7 @@ class MainController(QObject):
             self._view.set_status_message("Please wait for the save to finish.")
             return False
 
-        self._enter_typed_keys()
+        self._enter_typed_fields()
         if not self._model.is_dirty():
             return True
 
@@ -369,12 +369,15 @@ class MainController(QObject):
         for held_key, typed_key in fields.refused_keys():
             fields.show_error(held_key, self._check_custom_key(typed_key, held_key)[1])
 
-    def _enter_typed_keys(self):
-        """Enter each key typed in the list and not yet entered, as pressing
-        Enter in its box would, so it counts before anything checks for
-        unsaved changes."""
-        for held_key, typed_key in self._view.ui.custom_fields.typed_keys():
+    def _enter_typed_fields(self):
+        """Enter what was typed in the list and not yet entered, as Enter or
+        Add would, so it counts before anything checks for unsaved changes."""
+        fields = self._view.ui.custom_fields
+        for held_key, typed_key in fields.typed_keys():
             self.on_custom_key_changed(held_key, typed_key)
+        new_field = fields.typed_new_field()
+        if new_field is not None:
+            self.on_custom_field_added(*new_field)
 
     # --- Custom fields ---
 
@@ -517,7 +520,7 @@ class MainController(QObject):
             self._view.set_status_message("Please open a file first.")
             return
 
-        self._enter_typed_keys()
+        self._enter_typed_fields()
         if not self._model.is_dirty():
             self._view.set_status_message("No changes to save.")
             return
@@ -571,7 +574,7 @@ class MainController(QObject):
             self._view.set_status_message("Please open a file first.")
             return
 
-        self._enter_typed_keys()
+        self._enter_typed_fields()
 
         # Show save file dialog in the current file's directory
         filepath, _ = QFileDialog.getSaveFileName(

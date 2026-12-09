@@ -320,7 +320,6 @@ class TestKeyOperations:
     def test_an_empty_value_is_held(self, model):
         """verifies: FLOW-CUSTOM-FIELDS-R10"""
         model.set_value("empty", "")
-        assert model.has_key("empty")
         assert model.get_all_data() == {"empty": ""}
 
     def test_clearing_a_value_keeps_the_key(self, model):

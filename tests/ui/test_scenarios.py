@@ -270,3 +270,18 @@ def test_a_narrow_window_keeps_the_whole_width_of_the_form(ui, tmp_path):
     assert ui.view.width() > 300  # the window stops at the form's minimum width
     ui.scroll_to("license")
     assert ui.field_fully_visible("license")
+
+
+def test_clearing_the_thumbnail_removes_its_key(ui, tmp_path):
+    """verifies: FLOW-SET-THUMBNAIL-R09"""
+    path = write_model_file(
+        tmp_path / "thumb.safetensors",
+        {**COMPLETE, "modelspec.thumbnail": "data:image/png;base64,AAAA"},
+    )
+    ui.open(path)
+
+    ui.click_clear_thumbnail()
+    assert ui.has_unsaved_changes
+    ui.press("Ctrl+S")
+
+    assert "modelspec.thumbnail" not in read_metadata(path)

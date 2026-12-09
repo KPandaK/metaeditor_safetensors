@@ -215,6 +215,11 @@ class CustomFieldsList(QWidget):
             if row.key_edit.text() != row.key
         ]
 
+    def typed_new_field(self) -> Optional[Tuple[str, str]]:
+        """The key and value typed for a new field and not yet added, if any."""
+        key, value = self.new_key_edit.text(), self.new_value_edit.toPlainText()
+        return (key, value) if key or value else None
+
     def refused_keys(self) -> List[Tuple[str, str]]:
         """(held key, typed key) for each row showing why its key was refused."""
         return [

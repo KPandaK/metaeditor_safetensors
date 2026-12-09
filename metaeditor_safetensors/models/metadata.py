@@ -25,9 +25,6 @@ class Metadata:
     def get_value(self, key: str, default: Any = "") -> Any:
         return self._data.get(key, default)
 
-    def has_key(self, key: str) -> bool:
-        return key in self._data
-
     def set_value(
         self,
         key: str,

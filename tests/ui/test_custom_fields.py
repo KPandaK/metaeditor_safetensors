@@ -37,7 +37,7 @@ def test_the_list_shows_every_custom_field_and_no_modelspec_field(ui, tmp_path):
 
 def test_adding_a_field_holds_it_and_saves_it(ui, tmp_path):
     """verifies: FLOW-CUSTOM-FIELDS-R02, verifies: FLOW-CUSTOM-FIELDS-R06
-    verifies: FLOW-CUSTOM-FIELDS-R11
+    verifies: FLOW-CUSTOM-FIELDS-R11, verifies: PRD-METAEDITOR-R07
     """
     path = open_file(ui, tmp_path)
 
@@ -63,7 +63,9 @@ def test_a_value_holds_exactly_the_text_typed(ui, tmp_path):
 
 
 def test_renaming_a_field_moves_its_value(ui, tmp_path):
-    """verifies: FLOW-CUSTOM-FIELDS-R04, verifies: FLOW-CUSTOM-FIELDS-R06"""
+    """verifies: FLOW-CUSTOM-FIELDS-R04, verifies: FLOW-CUSTOM-FIELDS-R06
+    verifies: PRD-METAEDITOR-R07
+    """
     path = open_file(ui, tmp_path)
 
     ui.rename_custom_field("my.notes", " my.comments ")
@@ -76,7 +78,7 @@ def test_renaming_a_field_moves_its_value(ui, tmp_path):
 
 
 def test_removing_a_field_removes_its_key(ui, tmp_path):
-    """verifies: FLOW-CUSTOM-FIELDS-R05"""
+    """verifies: FLOW-CUSTOM-FIELDS-R05, verifies: PRD-METAEDITOR-R07"""
     path = open_file(ui, tmp_path)
 
     ui.remove_custom_field("ss_network_dim")
@@ -325,3 +327,26 @@ def test_a_refused_key_is_checked_again_when_the_metadata_changes(ui, tmp_path):
     saved = read_metadata(path)
     assert saved["ss_network_dim"] == "first line"
     assert "my.notes" not in saved
+
+
+def test_a_new_field_typed_without_add_is_saved(ui, tmp_path):
+    """verifies: FLOW-CUSTOM-FIELDS-R02, verifies: FLOW-CUSTOM-FIELDS-R11"""
+    path = open_file(ui, tmp_path)
+    ui.type_new_custom_field("trigger", "foo")
+
+    ui.press("Ctrl+S")
+
+    assert read_metadata(path)["trigger"] == "foo"
+    assert ui.new_custom_field == ("", "")
+
+
+def test_a_new_field_typed_without_add_is_asked_about_before_closing(ui, tmp_path):
+    """verifies: FLOW-CUSTOM-FIELDS-R11"""
+    open_file(ui, tmp_path)
+    ui.type_new_custom_field("trigger", "foo")
+
+    ui.answer_prompts("cancel")
+    ui.close_window()
+
+    assert ui.prompts == ["unsaved changes"]
+    assert ui.view.isVisible()
