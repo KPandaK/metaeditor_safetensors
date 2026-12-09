@@ -1,6 +1,10 @@
 """Which keys are custom fields, and which keys a custom field may take."""
 
-from metaeditor_safetensors.models.custom_fields import check_key, custom_fields
+from metaeditor_safetensors.models.custom_fields import (
+    check_key,
+    custom_fields,
+    is_reserved_key,
+)
 from metaeditor_safetensors.models.modelspec import ModelSpec
 
 FORM_KEYS = {"modelspec.title", "modelspec.author"}
@@ -80,3 +84,11 @@ def test_a_new_key_under_the_modelspec_prefix_is_refused():
     ) == ("modelspec.unknown", None)
     # Only the exact prefix: another spelling is a custom field
     assert check_key("Modelspec.unknown", HELD, FORM_KEYS)[1] is None
+
+
+def test_reserved_keys_are_undefined_keys_under_the_modelspec_prefix():
+    """verifies: FLOW-CUSTOM-FIELDS-R13"""
+    assert is_reserved_key("modelspec.unknown")
+    assert not is_reserved_key("modelspec.title")
+    assert not is_reserved_key("Modelspec.unknown")
+    assert not is_reserved_key("my.key")

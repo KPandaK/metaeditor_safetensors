@@ -15,6 +15,12 @@ def custom_fields(metadata: Dict[str, Any]) -> List[Tuple[str, Any]]:
     ]
 
 
+def is_reserved_key(key: str) -> bool:
+    """Whether key is under the ModelSpec's prefix but no ModelSpec field: a
+    key a later ModelSpec could define, so the user may not create it."""
+    return key.startswith(MODELSPEC_PREFIX) and key not in ModelSpec.field_keys()
+
+
 def check_key(
     typed: str,
     held_keys: Collection[str],
@@ -40,7 +46,7 @@ def check_key(
             else "Edit it in the raw metadata view (View > View Raw Metadata)."
         )
         return key, f'"{key}" is the ModelSpec field {name}. {where}'
-    if key.startswith(MODELSPEC_PREFIX):
+    if is_reserved_key(key):
         return key, (
             f'Keys starting with "{MODELSPEC_PREFIX}" belong to the ModelSpec. '
             "Choose another key."
