@@ -16,64 +16,46 @@ A lightweight Python tool and GUI for inspecting and editing `.safetensors` file
 - View and edit metadata in safetensors files
 - Implements the [Stability AI ModelSpec](https://github.com/Stability-AI/ModelSpec) version 1.0.1 for standardized metadata.
 
-## Installation
+## Download
 
-1. **Clone the repository:**
-  ```sh
-  git clone <your-repo-url>
-  cd metaeditor_safetensors
-  ```
+Download the archive for your system from the [latest release](https://github.com/KPandaK/metaeditor_safetensors/releases/latest), unpack it, and run the app inside. Nothing else needs installing.
 
-2. **Install Poetry:**
-  - **Windows:**
-    ```powershell
-    (Invoke-WebRequest -Uri https://install.python-poetry.org -UseBasicParsing).Content | py -
-    ```
-  - **macOS/Linux:**
-    ```sh
-    curl -sSL https://install.python-poetry.org | python3 -
-    ```
+| System | Archive | Run |
+|---|---|---|
+| Windows 10 or 11 (x64) | `MetaEditorSafetensors-<version>-windows-x64.zip` | `MetaEditorSafetensors\MetaEditorSafetensors.exe` |
+| macOS on Apple Silicon | `MetaEditorSafetensors-<version>-macos-arm64.zip` | `MetaEditorSafetensors.app` |
+| Linux (x64) | `MetaEditorSafetensors-<version>-linux-x64.tar.gz` | `MetaEditorSafetensors/MetaEditorSafetensors` |
 
-3. **Install dependencies with Poetry:**
-  ```sh
-  poetry install
-  ```
+The builds are not yet signed, so your system warns the first time you run one:
 
-## Usage
-Run the main application:
-```sh
-poetry run python main.py
-```
+- **Windows**: SmartScreen says "Windows protected your PC". Choose **More info**, then **Run anyway**.
+- **macOS**: macOS says it cannot check the app for malicious software. Open **System Settings > Privacy & Security**, and choose **Open Anyway** next to the message about MetaEditorSafetensors.
+- **Linux**: the app needs Qt's usual desktop libraries. Most desktops have them; on Debian or Ubuntu, if the app does not start, install `libxcb-cursor0`, `libxkbcommon-x11-0` and `libegl1`.
 
-## Development Setup
+Intel Macs have no build yet; run from source instead (see Development).
 
-Follow these steps to set up MetaEditor SafeTensors for development:
+## Development
 
-**Install Just task runner**  
-  - **Windows:**  
-    Run in terminal:  
-    ```powershell
-    winget install casey.just
-    ```
-  - **macOS/Linux:**  
-    See [Just installation instructions](https://github.com/casey/just#installation).
+Run from source to work on MetaEditor Safetensors, or on a system without a build.
 
-**Install Python 3.14**  
-  - Download from [python.org](https://www.python.org/downloads/).
-  - Make sure Python is added to your system PATH.
-  - Verify in terminal:
-    ```powershell
-    python --version
-    ```
-
-**Install dependencies**  
-  - In your project folder, run:
-    ```powershell
-    just install
-    ```
-  - This will create a Poetry-managed virtual environment and install all required development packages.
-
-You’re now ready to build, test, and run the application!
+1. **Install Python 3.14** from [python.org](https://www.python.org/downloads/) and add it to your PATH.
+2. **Install Poetry**:
+   - **Windows:**
+     ```powershell
+     (Invoke-WebRequest -Uri https://install.python-poetry.org -UseBasicParsing).Content | py -
+     ```
+   - **macOS/Linux:**
+     ```sh
+     curl -sSL https://install.python-poetry.org | python3 -
+     ```
+3. **Install the just task runner**: `winget install casey.just` on Windows; see [its installation instructions](https://github.com/casey/just#installation) elsewhere.
+4. **Clone the repository and install the dependencies:**
+   ```sh
+   git clone https://github.com/KPandaK/metaeditor_safetensors.git
+   cd metaeditor_safetensors
+   just install
+   ```
+5. **Run the app** with `just run`. `just presub` runs the checks, and `just package` builds the packaged build for your system into `build/release/`.
 
 ## How this repository is built
 

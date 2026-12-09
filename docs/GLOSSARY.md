@@ -21,3 +21,8 @@ Topic headings, then one line per term: `- **Term**: definition.` Keep a definit
 - **Thumbnail**: the preview image stored in the metadata as a data URI. *Not:* cover image, preview.
 - **Hash**: the SHA-256 of a model file's tensor data, stored as a ModelSpec field.
 - **Compliance status**: how far a file's metadata meets the ModelSpec: compliant, partial or not compliant, with the fields that are missing or invalid.
+
+## Distribution
+
+- **Packaged build**: the product frozen with its own Python and Qt into one archive for one OS, which runs without Python installed. *Not:* bundle, binary, packaged venv.
+- **Release**: a numbered version of the product, published on GitHub Releases with a packaged build for each OS.
