@@ -1,12 +1,19 @@
 import logging
 import os
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from PySide6.QtCore import QObject, Slot
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 from ..models.custom_fields import check_key, custom_fields
 from ..models.metadata import ChangeSource, Metadata
+from ..models.raw_metadata import (
+    RawMetadataError,
+    changes,
+    read_text,
+    shown_values,
+    to_text,
+)
 from ..services.config_service import ConfigService
 from ..services.modelspec_service import ModelSpecService
 from ..services.safetensors_service import SafetensorsService, to_string_metadata
@@ -20,6 +27,7 @@ from ..services.utility import (
 from ..services.widget_binding_service import WidgetBindingService
 from ..views.about_dialog import AboutDialog
 from ..views.main_view import MainView
+from ..views.raw_metadata_dialog import RawMetadataDialog
 from ..views.settings_dialog import SettingsDialog
 from ..views.thumbnail_dialog import ThumbnailDialog
 
@@ -104,6 +112,7 @@ class MainController(QObject):
         self._view.view_thumbnail_requested.connect(self.on_view_thumbnail_requested)
 
         self._view.set_hash_requested.connect(self.on_set_hash_requested)
+        self._view.raw_metadata_requested.connect(self.on_raw_metadata_requested)
 
         custom_fields = self._view.ui.custom_fields
         custom_fields.field_added.connect(self.on_custom_field_added)
@@ -430,6 +439,54 @@ class MainController(QObject):
         self._model.remove_value(
             key, source=ChangeSource.USER, source_widget=self._view.ui.custom_fields
         )
+
+    # --- Raw metadata view ---
+
+    @Slot()
+    def on_raw_metadata_requested(self):
+        if not self._current_file or self._saving:
+            return
+        # What was typed in the custom fields list counts, as it does for save
+        self._enter_typed_fields()
+        shown = shown_values(self._model.get_all_data())
+        dialog = RawMetadataDialog(to_text(shown), self._view)
+        dialog.set_close_guard(
+            lambda: not dialog.is_edited() or self._ask_discard_raw_edits(dialog)
+        )
+        dialog.apply_requested.connect(
+            lambda text: self._apply_raw_metadata(dialog, shown, text)
+        )
+        dialog.finished.connect(dialog.deleteLater)
+        # Window-modal: the form waits until the view closes
+        dialog.open()
+
+    def _ask_discard_raw_edits(self, dialog: RawMetadataDialog) -> bool:
+        choice = QMessageBox.question(
+            dialog,
+            "Discard Edits",
+            "Discard your edits to the raw metadata?",
+            QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        return choice == QMessageBox.StandardButton.Discard
+
+    def _apply_raw_metadata(
+        self, dialog: RawMetadataDialog, shown: Dict[str, str], text: str
+    ):
+        try:
+            edited = read_text(text, shown.keys())
+        except RawMetadataError as error:
+            dialog.show_error(str(error))
+            return
+        # Only what the user changed: a key left as shown keeps what it held
+        change = changes(shown, edited)
+        for key in change.removed:
+            self._model.remove_value(key)
+        for old_key, new_key in change.renamed:
+            self._model.rename_key(old_key, new_key)
+        for key, value in change.values.items():
+            self._model.set_value(key, value)
+        dialog.accept()
 
     def _update_non_string_notice(self):
         self._view.show_non_string_notice(non_string_keys(self._model.get_all_data()))
