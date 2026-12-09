@@ -24,7 +24,10 @@ from PySide6.QtWidgets import (
 from metaeditor_safetensors.app import App, build_app
 from metaeditor_safetensors.views.raw_metadata_dialog import RawMetadataDialog
 from metaeditor_safetensors.widgets.collapsible_section import CollapsibleSection
-from metaeditor_safetensors.widgets.custom_fields_list import CustomFieldsList
+from metaeditor_safetensors.widgets.custom_fields_list import (
+    CustomFieldsList,
+    value_text,
+)
 
 # The form's fields, by the name a scenario uses for them.
 FIELDS = {
@@ -115,7 +118,7 @@ class UiDriver:
     def custom_fields(self) -> List[Tuple[str, str]]:
         """The custom fields list as shown: (key, value) for each row."""
         return [
-            (row.key_edit.text(), row.value_edit.toPlainText())
+            (row.key_edit.text(), value_text(row.value_edit))
             for row in self._custom_fields.rows
         ]
 
@@ -133,7 +136,7 @@ class UiDriver:
     def new_custom_field(self) -> Tuple[str, str]:
         """What the new field's key and value boxes hold."""
         fields = self._custom_fields
-        return fields.new_key_edit.text(), fields.new_value_edit.toPlainText()
+        return fields.new_key_edit.text(), value_text(fields.new_value_edit)
 
     @property
     def raw_metadata_shown(self) -> bool:
@@ -249,6 +252,14 @@ class UiDriver:
         """Type a value over the custom field held as key; each newline is
         typed as Return."""
         self._type(self._custom_row(key).value_edit, value)
+
+    def append_to_custom_value(self, key: str, text: str):
+        """Type text at the end of the custom field's value, keeping the rest."""
+        value_edit = self._custom_row(key).value_edit
+        value_edit.setFocus()
+        QTest.keyClick(value_edit, Qt.Key.Key_End, Qt.KeyboardModifier.ControlModifier)
+        QTest.keyClicks(value_edit, text)
+        self.wait_until_settled()
 
     def remove_custom_field(self, key: str):
         row = self._custom_row(key)

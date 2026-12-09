@@ -451,3 +451,15 @@ def test_a_refused_typed_key_stops_save_open_and_close(ui, tmp_path):
     assert ui.prompts == []
     assert ui.view.isVisible()
     assert ui.app.model.get_value("my.notes") == "edited"
+
+
+def test_typing_in_a_value_keeps_the_characters_not_touched(ui, tmp_path):
+    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    original = "no break line\tend"
+    path = open_file(ui, tmp_path, {**FILE, "my.notes": original})
+    assert ("my.notes", original) in ui.custom_fields
+
+    ui.append_to_custom_value("my.notes", "!")
+    ui.press("Ctrl+S")
+
+    assert read_metadata(path)["my.notes"] == original + "!"
