@@ -198,7 +198,7 @@ def test_a_failed_save_stays_on_screen_while_the_hash_check_finishes(
     ui, tmp_path, monkeypatch
 ):
     """verifies: PRD-METAEDITOR-R04
-    verifies: FLOW-SAVE-R05, verifies: FLOW-SAVE-R12
+    verifies: FLOW-SAVE-R05
     """
     path = write_model_file(
         tmp_path / "nohash.safetensors", {"modelspec.title": "No Hash"}

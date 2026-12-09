@@ -59,4 +59,4 @@ None.
 
 ## Changes
 
-- 2026-12-08: created. Set, View and Clear are as built; the size limit is the owner's decision (warn and offer to downscale, never resize without asking), at 256 pixels on the longer side after ModelSpec 1.0.1's recommendation. Ready, not built: R03 to R07 are new, and R01, R02, R08, R09 and R10 have no test yet. Review split R08 and corrected it: the view fits the screen.
+- 2026-12-08: created. Set, View and Clear are as built; the size limit is the owner's decision (warn and offer to downscale, never resize without asking), at 256 pixels on the longer side after ModelSpec 1.0.1's recommendation. Ready, not built: R03 to R07 are new, and R01, R02, R08, R09 and R10 have no test yet.
