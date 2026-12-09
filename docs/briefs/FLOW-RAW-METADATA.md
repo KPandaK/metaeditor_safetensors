@@ -35,7 +35,7 @@ In each case below the product refuses the whole apply: the view stays open with
 - **Valid JSON that is not one object of keys and values.** The product says it must be one object.
 - **A value that is not a string.** The product names the key and says every value must be text, as PRD-METAEDITOR-R06 requires of what is saved.
 - **The same key twice.** The product names the key.
-- **A key the user added or renamed that is empty or has spaces at either end.** The product says so. Keys already in the metadata are left as they are, whatever they hold.
+- **A key the user added or renamed that is empty, has spaces at either end, or starts with `modelspec.` without being a ModelSpec field.** The product says which. Keys already in the metadata are left as they are, whatever they hold.
 
 The view takes keys and values exactly as written, empty values included: it is the literal metadata. Unlike the custom fields list, it accepts ModelSpec fields, since it is where the form's missing ones are edited. It does not check ModelSpec formats; a value the ModelSpec would reject is accepted, and the compliance status names it (PRD-METAEDITOR-R08).
 
@@ -72,6 +72,7 @@ stateDiagram-v2
 - **FLOW-RAW-METADATA-R13**: When the user applies a value the ModelSpec does not allow for its field, the product shall accept it and the compliance status shall name the field.
 - **FLOW-RAW-METADATA-R14**: When the user closes the raw metadata view while its text differs from what it showed when opened, the product shall ask whether to discard them, and going back shall keep the edits.
 - **FLOW-RAW-METADATA-R15**: While no file is open or a save runs, the product shall not open the raw metadata view.
+- **FLOW-RAW-METADATA-R16**: When the user applies text in which a key they added or renamed starts with `modelspec.` and is not a ModelSpec field's key, the product shall refuse it, name the key, and leave the metadata unchanged.
 
 ## Out of scope
 
@@ -85,5 +86,4 @@ None.
 
 ## Changes
 
-- 2026-12-08: review pass before merge. R08 refuses only added or renamed keys that are empty or have spaces at either end, so the view and the custom fields list never create keys the other cannot; R10 no longer keeps such spaces; R14 asks only when the text differs from what was shown; R02 states only what PRD-METAEDITOR-R13 does not.
-- 2026-12-08: created, ready. The view is modal, so it and the form never hold different edits. It accepts only one JSON object of string keys and string values, refusing the whole apply otherwise; an apply changes only what the user changed in the text, so values that are not strings keep PRD-METAEDITOR-R12's handling.
+- 2026-12-08: created, ready. The view is modal, so it and the form never hold different edits. It accepts only one JSON object of string keys and string values, refusing the whole apply otherwise; an apply changes only what the user changed in the text, so values that are not strings keep PRD-METAEDITOR-R12's handling. Added or renamed keys follow the custom fields list's rules on spaces and the `modelspec.` prefix, so neither creates a key the other would refuse.

@@ -60,4 +60,4 @@ None.
 
 ## Changes
 
-- 2026-12-08: created from the app as built; review split R04, R07 and R11 (adding R13 to R15), dropped what PRD-METAEDITOR-R03 and R04 already say, and corrected R12: the hash check starts again rather than resuming. Ready, not built: R02, R03, R04, R08, R10, R13 and R15 have no test yet.
+- 2026-12-08: created from the app as built. Ready, not built: R02, R03, R04, R08, R10, R12, R13 and R15 have no test yet; R12's failed-save case is checked but not its successful one.

@@ -56,4 +56,4 @@ None.
 
 ## Changes
 
-- 2026-12-08: created from the app as built; in review, R04 lost its clearing clause (R02 covers it), R07 excepts tags, and the save rule moved to FLOW-SAVE-R04. Ready, not built: R02, R06 and R07 have no test yet.
+- 2026-12-08: created from the app as built. Tags are the exception to R07, since they are held tidied; the save rule is FLOW-SAVE-R04. Ready, not built: R02, R06 and R07 have no test yet.

@@ -61,4 +61,4 @@ None.
 
 ## Changes
 
-- 2026-12-08: created from the app as built, then split in review so each requirement is one statement. Ready, not built: R01, R03, R04, R05, R06, R07, R08, R09 and R11 have no test yet.
+- 2026-12-08: created from the app as built. Ready, not built: R01, R03, R04, R05, R06, R07, R08, R09 and R11 have no test yet.

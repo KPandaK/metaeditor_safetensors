@@ -29,10 +29,10 @@ Every add, edit and remove changes the metadata the product holds at once, so th
 
 ## Variations and errors
 
-- **A key the product refuses.** A key that is empty after its spaces are removed, a key the metadata already holds under another field, or a key that is a ModelSpec field. Keys are compared exactly, letter case included: `Modelspec.Title` is not the ModelSpec title, and renaming a field to its own key is no change. The product says which of these it is and, for a ModelSpec field, where to edit that field instead. Nothing changes, and what the user typed stays so they can correct it.
+- **A key the product refuses.** A key that is empty after its spaces are removed, a key the metadata already holds under another field, a key that is a ModelSpec field, or a key that starts with `modelspec.`, a prefix that belongs to the ModelSpec, so a later version could give it a meaning. Keys are compared exactly, letter case included: `Modelspec.Title` is not the ModelSpec title, and renaming a field to its own key is no change. The product says which of these it is and, for a ModelSpec field, where to edit that field instead. Nothing changes, and what the user typed stays so they can correct it.
 - **A value that is not a string.** It shows as its JSON text, with the notice PRD-METAEDITOR-R13 requires. Left alone, saving stores it as PRD-METAEDITOR-R12 says; once the user edits it, it holds the text they typed.
 - **An empty value.** A field may be added with an empty value or have its value cleared; it stays, with an empty value, until the user removes it.
-- **A key with spaces at either end**, written by another tool or in the raw metadata view, is listed as it is. Renaming it checks the trimmed key like any other.
+- **A key with spaces at either end, or a `modelspec.` key the ModelSpec does not define,** written by another tool, is listed as it is and its value can be edited. Renaming it checks the new key like any other.
 - **No file open, or a save running.** The list is part of the form, which cannot be edited then (`FLOW-OPEN-FILE`, `FLOW-SAVE`).
 
 ## Requirements
@@ -48,7 +48,7 @@ Every add, edit and remove changes the metadata the product holds at once, so th
 - **FLOW-CUSTOM-FIELDS-R09**: When the user enters a key that is exactly a ModelSpec field's key, the product shall refuse it, name the field, say where to edit it, and leave the metadata unchanged.
 - **FLOW-CUSTOM-FIELDS-R10**: When the user adds a custom field with an empty value or clears a custom field's value, the product shall keep the key with an empty value.
 - **FLOW-CUSTOM-FIELDS-R11**: When a custom-field edit makes the metadata differ from the file as last opened or saved, the product shall show unsaved changes, and when an edit makes them match again, it shall show none.
-- ~~**FLOW-CUSTOM-FIELDS-R12**~~: retired 2026-12-08, see FLOW-OPEN-FILE-R01 and FLOW-SAVE-R04, which cover the whole form.
+- **FLOW-CUSTOM-FIELDS-R13**: When the user enters a key that starts with `modelspec.` and is not a ModelSpec field's key, the product shall refuse it, say the prefix belongs to the ModelSpec, and leave the metadata unchanged.
 
 ## Out of scope
 
@@ -62,5 +62,4 @@ None.
 
 ## Changes
 
-- 2026-12-08: review pass before merge. R08 and R09 compare keys exactly and let a field keep its own key; R10 covers adding with an empty value; R02 and R05 no longer state unsaved changes, which R11 now states both ways; R12 retired as the form rules cover it.
-- 2026-12-08: created, ready. Custom fields are the keys ModelSpec 1.0.1 does not define. A key is trimmed, then refused when empty, already held, or a ModelSpec field; keys starting `modelspec.` that the spec does not define are allowed, since ModelSpec leaves other keys to the user. An empty value keeps its key.
+- 2026-12-08: created, ready. Custom fields are the keys ModelSpec 1.0.1 does not define. A new key is trimmed, then refused when empty, already held by another field, a ModelSpec field, or under the `modelspec.` prefix; the prefix refusal keeps the product from writing into the ModelSpec's namespace until the owner decides otherwise. An empty value keeps its key. Whether the list can be changed with no file open or during a save is left to the form's rules (FLOW-OPEN-FILE-R01, FLOW-SAVE-R04).
