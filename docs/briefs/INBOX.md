@@ -8,4 +8,3 @@ A planning pass resolves each entry by updating a brief or ADR and then deletes 
 
 ## Open
 
-- [ ] 2026-12-08 FLOW-RAW-METADATA: the brief does not say what happens to a custom field typed but not yet added, or a key typed and not entered, when the raw metadata view opens. Meanwhile the product enters them first as save does (FLOW-CUSTOM-FIELDS-R14), so the view shows them, and opens the view even when a typed key is refused (unlike FLOW-CUSTOM-FIELDS-R15 for save, open and close), because FLOW-CUSTOM-FIELDS-R09's message sends a refused ModelSpec key to this view; the refused key stays typed in the list.
