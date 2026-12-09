@@ -306,7 +306,9 @@ class UiDriver:
         return path
 
     def shutdown(self):
-        # Leave without the unsaved-changes prompt a scenario may leave pending
+        # Leave without the unsaved-changes prompt a scenario may leave
+        # pending, or a refused custom-field key that would stop the close
+        self._custom_fields.clear()
         self.app.model.load_data({})
         self.view.close()
         self.app.shutdown()
