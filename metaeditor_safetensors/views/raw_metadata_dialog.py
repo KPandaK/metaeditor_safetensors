@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..widgets.custom_fields_list import value_text
+
 
 class RawMetadataDialog(QDialog):
     """Shows the text it is given and reports Apply; the controller decides
@@ -67,11 +69,9 @@ class RawMetadataDialog(QDialog):
         return self.text() != self._shown
 
     def text(self) -> str:
-        """The text exactly as it stands, unlike toPlainText, which turns
-        no-break spaces into spaces and line separators into line breaks."""
-        raw = str(self.editor.document().toRawText())
-        # Qt ends each line with a paragraph separator
-        return raw.replace("\u2029", "\n")
+        """The text exactly as it stands, no-break spaces and line
+        separators included."""
+        return value_text(self.editor)
 
     def show_error(self, message: str):
         self.error_label.setText(message)

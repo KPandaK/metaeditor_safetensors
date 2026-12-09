@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QLabel,
     QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QTextEdit,
     QVBoxLayout,
@@ -30,7 +31,7 @@ def _value_edit(parent: QWidget, object_name: str) -> QTextEdit:
     return edit
 
 
-def value_text(edit: QTextEdit) -> str:
+def value_text(edit: QTextEdit | QPlainTextEdit) -> str:
     """The text a value box holds, exactly as typed.
 
     toPlainText would turn a no-break space into a space and a line
