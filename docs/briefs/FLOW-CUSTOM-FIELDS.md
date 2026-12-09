@@ -23,7 +23,7 @@ A model file is open and no save is running. The user looks at the custom fields
 2. To add one, the user enters a key and a value, which may be empty. The product removes spaces from either end of the key, checks it, and adds the field.
 3. To edit one, the user changes its value, its key, or both. A value may be any text, several lines or none. A changed key is checked as a new one is, and the value moves to it.
 4. To remove one, the user removes it from the list. Its key is gone from the metadata the product holds.
-5. The user saves (`FLOW-SAVE`), or carries on editing.
+5. The user saves (`FLOW-SAVE`), or carries on editing. A key and value typed for a new field but not yet added are added, as Add would, before the product saves, opens another file or closes; if that key is refused, the product shows why and does none of those, so nothing typed is lost.
 
 Every add, edit and remove changes the metadata the product holds at once, so the raw metadata view and the compliance status show it, and it counts toward unsaved changes. Changing a field back to what the file holds leaves no unsaved changes for it.
 
@@ -49,6 +49,8 @@ Every add, edit and remove changes the metadata the product holds at once, so th
 - **FLOW-CUSTOM-FIELDS-R10**: When the user adds a custom field with an empty value or clears a custom field's value, the product shall keep the key with an empty value.
 - **FLOW-CUSTOM-FIELDS-R11**: When a custom-field edit makes the metadata differ from the file as last opened or saved, the product shall show unsaved changes, and when an edit makes them match again, it shall show none.
 - **FLOW-CUSTOM-FIELDS-R13**: When the user enters a key that starts with `modelspec.` and is not a ModelSpec field's key, the product shall refuse it, say the prefix belongs to the ModelSpec, and leave the metadata unchanged.
+- **FLOW-CUSTOM-FIELDS-R14**: When the user saves, saves as, opens another file or closes the product while a key or value is typed for a new custom field and not yet added, the product shall first add that field as Add would.
+- **FLOW-CUSTOM-FIELDS-R15**: When the key of a new custom field added this way is refused, the product shall show why and shall neither save, open the other file nor close.
 
 ## Out of scope
 
@@ -62,4 +64,5 @@ None.
 
 ## Changes
 
+- 2026-12-08: added R14 and R15 from implementation (custom fields, PR #71): a new field typed but not added is added before a save, an open or a close, and a refused key stops that action so nothing typed is lost.
 - 2026-12-08: created, ready. Custom fields are the keys ModelSpec 1.0.1 does not define. A new key is trimmed, then refused when empty, already held by another field, a ModelSpec field, or under the `modelspec.` prefix; the prefix refusal is the owner's decision (2026-12-08), so the product never writes a key into the ModelSpec's namespace that the ModelSpec does not define. An empty value keeps its key. Whether the list can be changed with no file open or during a save is left to the form's rules (FLOW-OPEN-FILE-R01, FLOW-SAVE-R04).
