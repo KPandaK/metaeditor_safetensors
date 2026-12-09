@@ -205,7 +205,8 @@ class MainController(QObject):
             self._view.set_status_message("Please wait for the save to finish.")
             return False
 
-        self._enter_typed_fields()
+        if not self._enter_typed_fields():
+            return False
         if not self._model.is_dirty():
             return True
 
@@ -378,15 +379,26 @@ class MainController(QObject):
         for held_key, typed_key in fields.refused_keys():
             fields.show_error(held_key, self._check_custom_key(typed_key, held_key)[1])
 
-    def _enter_typed_fields(self):
+    def _enter_typed_fields(self) -> bool:
         """Enter what was typed in the list and not yet entered, as Enter or
-        Add would, so it counts before anything checks for unsaved changes."""
+        Add would, so it counts before anything checks for unsaved changes.
+
+        Returns False, saying so, when a key typed is refused: the save, open
+        or close asking must not go ahead, or what was typed would be lost.
+        """
         fields = self._view.ui.custom_fields
+        entered = True
         for held_key, typed_key in fields.typed_keys():
-            self.on_custom_key_changed(held_key, typed_key)
+            entered = self.on_custom_key_changed(held_key, typed_key) and entered
         new_field = fields.typed_new_field()
         if new_field is not None:
-            self.on_custom_field_added(*new_field)
+            entered = self.on_custom_field_added(*new_field) and entered
+        if not entered:
+            self._view.set_status_message(
+                "A custom field's key was refused. Correct it, or clear what "
+                "you typed, first."
+            )
+        return entered
 
     # --- Custom fields ---
 
@@ -399,31 +411,35 @@ class MainController(QObject):
         )
 
     @Slot(str, str)
-    def on_custom_field_added(self, typed_key: str, value: str):
+    def on_custom_field_added(self, typed_key: str, value: str) -> bool:
+        """Add the field typed; False when its key is refused."""
         custom_fields = self._view.ui.custom_fields
         key, error = self._check_custom_key(typed_key)
         if error:
             custom_fields.show_error(None, error)
-            return
+            return False
         self._model.set_value(
             key, value, source=ChangeSource.USER, source_widget=custom_fields
         )
         custom_fields.clear_new_field()
+        return True
 
     @Slot(str, str)
-    def on_custom_key_changed(self, held_key: str, typed_key: str):
+    def on_custom_key_changed(self, held_key: str, typed_key: str) -> bool:
+        """Rename the field held as held_key; False when the key is refused."""
         custom_fields = self._view.ui.custom_fields
         key, error = self._check_custom_key(typed_key, own_key=held_key)
         if error:
             custom_fields.show_error(held_key, error)
-            return
+            return False
         if key == held_key:
             # Only spaces were added around the key it is held under
             custom_fields.show_key(held_key)
-            return
+            return True
         self._model.rename_key(
             held_key, key, source=ChangeSource.USER, source_widget=custom_fields
         )
+        return True
 
     @Slot(str, str)
     def on_custom_value_changed(self, key: str, value: str):
@@ -446,8 +462,13 @@ class MainController(QObject):
     def on_raw_metadata_requested(self):
         if not self._current_file or self._saving:
             return
-        # What was typed in the custom fields list counts, as it does for save
-        self._enter_typed_fields()
+        # What was typed in the custom fields list counts, as it does for
+        # save. A refused key stays typed in the list; the view still opens,
+        # since that is where the list sends ModelSpec fields it refuses.
+        if not self._enter_typed_fields():
+            self._view.set_status_message(
+                "A custom field's key was refused, so the raw metadata leaves it out."
+            )
         shown = shown_values(self._model.get_all_data())
         dialog = RawMetadataDialog(to_text(shown), self._view)
         dialog.set_close_guard(
@@ -577,7 +598,8 @@ class MainController(QObject):
             self._view.set_status_message("Please open a file first.")
             return
 
-        self._enter_typed_fields()
+        if not self._enter_typed_fields():
+            return
         if not self._model.is_dirty():
             self._view.set_status_message("No changes to save.")
             return
@@ -631,7 +653,8 @@ class MainController(QObject):
             self._view.set_status_message("Please open a file first.")
             return
 
-        self._enter_typed_fields()
+        if not self._enter_typed_fields():
+            return
 
         # Show save file dialog in the current file's directory
         filepath, _ = QFileDialog.getSaveFileName(

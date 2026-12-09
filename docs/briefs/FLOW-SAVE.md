@@ -19,7 +19,7 @@ A model file is open. The user chooses File > Save (Ctrl+S) or File > Save As (C
 
 ## Steps
 
-1. A new custom field typed but not yet added is added first (FLOW-CUSTOM-FIELDS-R14); if its key is refused, nothing is saved (FLOW-CUSTOM-FIELDS-R15). **Save.** The product writes the metadata it holds to the open file. **Save As.** The user picks where to write; the dialog starts in the open file's folder, and `.safetensors` is added to a name that lacks it. Save As writes even with no unsaved changes, so it can make a copy.
+1. Whatever is typed in the custom fields list and not yet entered is entered first: a new field (FLOW-CUSTOM-FIELDS-R14) or a renamed key (FLOW-CUSTOM-FIELDS-R16). If a key is refused, nothing is saved (FLOW-CUSTOM-FIELDS-R15). **Save.** The product writes the metadata it holds to the open file. **Save As.** The user picks where to write; the dialog starts in the open file's folder, and `.safetensors` is added to a name that lacks it. Save As writes even with no unsaved changes, so it can make a copy.
 2. While the write runs, the form cannot be edited, a progress bar shows how far it has got, and the status bar says where it is saving. A hash check still running stops; once the save ends, the product checks the open file again from the start, unless it is going on to open another file or close.
 3. When the write succeeds, the status bar says where it saved, the window shows no unsaved changes, and every value the product holds is the string it wrote, so the notice about values that are not strings is gone. After Save As, the new file is the open file and joins the recent files; the file it was written from is unchanged.
 4. If the save was chosen in the unsaved-changes prompt, the product then goes on to open the other file or close.
@@ -27,7 +27,7 @@ A model file is open. The user chooses File > Save (Ctrl+S) or File > Save As (C
 ## Variations and errors
 
 - **No file open.** The product says to open a file first.
-- **No unsaved changes (Save).** After any typed new custom field is added, there are none: the product says there are no changes to save and writes nothing.
+- **No unsaved changes (Save).** After what is typed in the custom fields list is entered, there are none: the product says there are no changes to save and writes nothing.
 - **A save already running.** The product does not start another and says one is in progress.
 - **The write fails or is interrupted.** The file on disk stays as it was (PRD-METAEDITOR-R04). The status bar says the save failed, the unsaved changes remain, and the form can be edited again. After a failed Save As the open file is still the one it was. If the save was chosen in the unsaved-changes prompt, the product neither opens the other file nor closes.
 
@@ -60,5 +60,5 @@ None.
 
 ## Changes
 
-- 2026-12-08: step 1 adds a typed new custom field before saving, to agree with FLOW-CUSTOM-FIELDS-R14 and R15.
+- 2026-12-08: step 1 enters what is typed in the custom fields list before saving, to agree with FLOW-CUSTOM-FIELDS-R14 to R16.
 - 2026-12-08: created from the app as built. Ready, not built: R02, R03, R04, R08, R10, R12, R13 and R15 have no test yet; R12's failed-save case is checked but not its successful one.

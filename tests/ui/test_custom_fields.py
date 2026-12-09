@@ -2,6 +2,8 @@
 
 from PySide6.QtCore import Qt
 
+from metaeditor_safetensors.controllers import main_controller
+
 from ..model_files import read_metadata, write_model_file
 
 FILE = {
@@ -238,8 +240,12 @@ def test_the_list_cannot_be_edited_with_no_file_open(ui):
 def test_a_new_file_starts_with_a_clean_list(ui, tmp_path):
     """verifies: FLOW-CUSTOM-FIELDS-R01"""
     open_file(ui, tmp_path)
+    # Refused, then taken back: the messages stay until another file opens
     ui.add_custom_field("modelspec.title", "typed")
+    ui.type_new_custom_field("", "")
     ui.rename_custom_field("ss_network_dim", "")
+    ui.type_custom_key("ss_network_dim", "ss_network_dim")
+    assert ui.custom_field_error() is not None
 
     other = write_model_file(tmp_path / "other.safetensors", {"ss_network_dim": "8"})
     ui.open(other)
@@ -287,7 +293,7 @@ def test_a_refused_key_is_shown_as_typed_not_as_markup(ui, tmp_path):
 
 
 def test_a_key_typed_without_enter_is_asked_about_before_closing(ui, tmp_path):
-    """verifies: FLOW-CUSTOM-FIELDS-R04, verifies: FLOW-CUSTOM-FIELDS-R11"""
+    """verifies: FLOW-CUSTOM-FIELDS-R16, verifies: FLOW-CUSTOM-FIELDS-R11"""
     path = open_file(ui, tmp_path)
     ui.type_custom_key("my.notes", "my.renamed")
 
@@ -305,7 +311,7 @@ def test_a_key_typed_without_enter_is_asked_about_before_closing(ui, tmp_path):
 
 
 def test_a_key_typed_without_enter_is_saved(ui, tmp_path):
-    """verifies: FLOW-CUSTOM-FIELDS-R04"""
+    """verifies: FLOW-CUSTOM-FIELDS-R16"""
     path = open_file(ui, tmp_path)
     ui.type_custom_key("my.notes", "my.renamed")
 
@@ -330,7 +336,7 @@ def test_a_refused_key_is_checked_again_when_the_metadata_changes(ui, tmp_path):
 
 
 def test_a_new_field_typed_without_add_is_saved(ui, tmp_path):
-    """verifies: FLOW-CUSTOM-FIELDS-R02, verifies: FLOW-CUSTOM-FIELDS-R11"""
+    """verifies: FLOW-CUSTOM-FIELDS-R14, verifies: FLOW-CUSTOM-FIELDS-R11"""
     path = open_file(ui, tmp_path)
     ui.type_new_custom_field("trigger", "foo")
 
@@ -341,7 +347,7 @@ def test_a_new_field_typed_without_add_is_saved(ui, tmp_path):
 
 
 def test_a_new_field_typed_without_add_is_asked_about_before_closing(ui, tmp_path):
-    """verifies: FLOW-CUSTOM-FIELDS-R11"""
+    """verifies: FLOW-CUSTOM-FIELDS-R14, verifies: FLOW-CUSTOM-FIELDS-R11"""
     open_file(ui, tmp_path)
     ui.type_new_custom_field("trigger", "foo")
 
@@ -356,6 +362,11 @@ def test_a_new_key_under_the_modelspec_prefix_is_refused(ui, tmp_path):
     """verifies: FLOW-CUSTOM-FIELDS-R13"""
     path = open_file(ui, tmp_path)
 
+    # A file's own key under the prefix stays listed and editable
+    ui.set_custom_value("modelspec.not_in_the_spec", "still mine")
+    ui.press("Ctrl+S")
+    assert read_metadata(path)["modelspec.not_in_the_spec"] == "still mine"
+
     ui.add_custom_field("modelspec.my_extra", "x")
     ui.scroll_to_new_custom_field()
     ui.screenshot("custom-field-modelspec-prefix")
@@ -367,11 +378,76 @@ def test_a_new_key_under_the_modelspec_prefix_is_refused(ui, tmp_path):
 
     ui.rename_custom_field("my.notes", "modelspec.notes")
     assert ui.custom_field_error("my.notes") == message
-    assert ui.app.model.get_all_data() == FILE
+    assert "modelspec.my_extra" not in ui.app.model.get_all_data()
+    assert "modelspec.notes" not in ui.app.model.get_all_data()
 
-    # A file's own key under the prefix stays listed and editable
-    ui.set_custom_value("modelspec.not_in_the_spec", "still mine")
+
+def test_a_new_field_typed_without_add_is_added_before_opening(ui, tmp_path):
+    """verifies: FLOW-CUSTOM-FIELDS-R14"""
+    open_file(ui, tmp_path)
+    ui.type_new_custom_field("trigger", "foo")
+    other = write_model_file(tmp_path / "other.safetensors", {"x": "1"})
+
+    ui.answer_prompts("cancel")
+    ui.open(other)
+
+    assert ui.prompts == ["unsaved changes"]
+    assert ui.app.model.get_value("trigger") == "foo"
+
+
+def test_a_refused_new_field_stops_save_open_and_close(ui, tmp_path, monkeypatch):
+    """verifies: FLOW-CUSTOM-FIELDS-R15"""
+    path = open_file(ui, tmp_path)
+    before = path.read_bytes()
+    ui.set_custom_value("my.notes", "edited")
+    ui.type_new_custom_field("ss_network_dim", "64")
+    refused = 'The key "ss_network_dim" already exists.'
+
     ui.press("Ctrl+S")
-    saved = read_metadata(path)
-    assert saved["modelspec.not_in_the_spec"] == "still mine"
-    assert "modelspec.my_extra" not in saved
+    ui.scroll_to_new_custom_field()
+    ui.screenshot("custom-field-refused-stops-save")
+    assert ui.custom_field_error() == refused
+    assert ui.status_message.startswith("A custom field's key was refused")
+    assert path.read_bytes() == before
+
+    dialogs = []
+    monkeypatch.setattr(
+        main_controller.QFileDialog,
+        "getSaveFileName",
+        lambda *a, **k: dialogs.append(a) or ("", ""),
+    )
+    ui.press("Ctrl+Shift+S")
+    assert dialogs == []
+
+    other = write_model_file(tmp_path / "other.safetensors", {"x": "1"})
+    ui.answer_prompts("discard")
+    ui.open(other)
+    ui.close_window()
+
+    assert ui.prompts == []
+    assert ui.view.isVisible()
+    assert ui.app.model.get_value("my.notes") == "edited"
+    assert ui.new_custom_field == ("ss_network_dim", "64")
+
+
+def test_a_refused_typed_key_stops_save_open_and_close(ui, tmp_path):
+    """verifies: FLOW-CUSTOM-FIELDS-R15, verifies: FLOW-CUSTOM-FIELDS-R16"""
+    path = open_file(ui, tmp_path)
+    before = path.read_bytes()
+    ui.set_custom_value("my.notes", "edited")
+    ui.type_custom_key("my.notes", "ss_network_dim")
+
+    ui.press("Ctrl+S")
+    assert ui.custom_field_error("my.notes") == (
+        'The key "ss_network_dim" already exists.'
+    )
+    assert path.read_bytes() == before
+
+    other = write_model_file(tmp_path / "other.safetensors", {"x": "1"})
+    ui.answer_prompts("discard")
+    ui.open(other)
+    ui.close_window()
+
+    assert ui.prompts == []
+    assert ui.view.isVisible()
+    assert ui.app.model.get_value("my.notes") == "edited"

@@ -388,3 +388,23 @@ def test_a_modelspec_field_refused_in_the_list_is_edited_in_the_view(ui, tmp_pat
 
     assert ui.app.model.get_value("modelspec.implementation") == "diffusers"
     assert ui.has_unsaved_changes
+
+
+def test_typed_custom_fields_are_entered_before_the_view_opens(ui, tmp_path):
+    # The brief leaves this open (inbox): typed fields are entered as for save
+    open_file(ui, tmp_path)
+    ui.type_new_custom_field("typed", "not added yet")
+    ui.type_custom_key("ss_network_dim", "network_dim")
+    ui.press("Ctrl+Shift+R")
+    assert shown(ui)["typed"] == "not added yet"
+    assert "network_dim" in shown(ui) and "ss_network_dim" not in shown(ui)
+    ui.close_raw_metadata()
+
+    # A refused key stays typed in the list, and the view opens without it
+    ui.type_new_custom_field("modelspec.author", "refused")
+    ui.press("Ctrl+Shift+R")
+    assert ui.raw_metadata_shown
+    assert shown(ui)["modelspec.author"] == "Tester"
+    ui.close_raw_metadata()
+    assert ui.new_custom_field == ("modelspec.author", "refused")
+    assert "Edit it in the form" in (ui.custom_field_error() or "")

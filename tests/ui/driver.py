@@ -362,11 +362,13 @@ class UiDriver:
         return path
 
     def shutdown(self):
-        # Leave without the prompts a scenario may leave pending
+        # Leave without the prompts a scenario may leave pending, or a
+        # refused custom-field key that would stop the close
         self._answer = QMessageBox.StandardButton.Discard
         view = self._raw_metadata_view()
         if view is not None:
             view.reject()
+        self._custom_fields.clear()
         self.app.model.load_data({})
         self.view.close()
         self.app.shutdown()
