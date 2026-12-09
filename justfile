@@ -64,6 +64,10 @@ ui-check *ARGS:
 run: compile
     poetry run python main.py
 
+# Build the packaged build for this OS into build/release, smoke-test it and print its size (ADR 0006)
+package:
+    poetry run python packaging/build.py
+
 # Run presubmit checks (format, lint, mypy, test)
 presub:
     @just fmt

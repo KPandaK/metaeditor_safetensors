@@ -31,3 +31,8 @@ Topic headings, then one line per term: `- **Term**: definition.` Keep a definit
 - **Hash check**: the product's background computation of the hash of the open file's tensor data, to compare with the stored hash.
 - **Apply**: to put the edits made in the raw metadata view into the metadata the product holds.
 - **Unsaved changes**: the difference between the metadata the product holds and the file as it was last opened or saved; there are none once they match again. *Not:* dirty.
+
+## Distribution
+
+- **Packaged build**: the product frozen with its own Python and Qt into one archive for one OS, which runs without Python installed. *Not:* bundle, binary, packaged venv.
+- **Release**: a numbered version of the product, published on GitHub Releases with a packaged build for each OS.
