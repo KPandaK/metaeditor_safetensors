@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
 # Room for the theme's minimum text box height, padding and border
 VALUE_HEIGHT = 80
 BUTTON_WIDTH = 72
+# How Qt's document ends a paragraph: a line break in the value
+PARAGRAPH_SEPARATOR = "\u2029"
 
 
 def _value_edit(parent: QWidget, object_name: str) -> QTextEdit:
@@ -26,6 +28,16 @@ def _value_edit(parent: QWidget, object_name: str) -> QTextEdit:
     edit.setTabChangesFocus(True)
     edit.setFixedHeight(VALUE_HEIGHT)
     return edit
+
+
+def value_text(edit: QTextEdit) -> str:
+    """The text a value box holds, exactly as typed.
+
+    toPlainText would turn a no-break space into a space and a line
+    separator into a line break; the raw text keeps both, and only Qt's
+    paragraph break is a line break.
+    """
+    return edit.document().toRawText().replace(PARAGRAPH_SEPARATOR, "\n")
 
 
 def _error_label(parent: QWidget, object_name: str) -> QLabel:
@@ -87,7 +99,7 @@ class CustomFieldRow(QWidget):
         _set_error(self.error_label, None)
 
     def show_value(self, text: str):
-        if self.value_edit.toPlainText() != text:
+        if value_text(self.value_edit) != text:
             self.value_edit.blockSignals(True)
             self.value_edit.setPlainText(text)
             self.value_edit.blockSignals(False)
@@ -217,7 +229,7 @@ class CustomFieldsList(QWidget):
 
     def typed_new_field(self) -> Optional[Tuple[str, str]]:
         """The key and value typed for a new field and not yet added, if any."""
-        key, value = self.new_key_edit.text(), self.new_value_edit.toPlainText()
+        key, value = self.new_key_edit.text(), value_text(self.new_value_edit)
         return (key, value) if key or value else None
 
     def refused_keys(self) -> List[Tuple[str, str]]:
@@ -250,7 +262,7 @@ class CustomFieldsList(QWidget):
         row = CustomFieldRow(key, self)
         row.key_edit.editingFinished.connect(lambda: self._on_key_edited(row))
         row.value_edit.textChanged.connect(
-            lambda: self.value_changed.emit(row.key, row.value_edit.toPlainText())
+            lambda: self.value_changed.emit(row.key, value_text(row.value_edit))
         )
         row.remove_button.clicked.connect(lambda: self.field_removed.emit(row.key))
         return row
@@ -264,6 +276,4 @@ class CustomFieldsList(QWidget):
         self.key_changed.emit(row.key, typed)
 
     def _on_add(self):
-        self.field_added.emit(
-            self.new_key_edit.text(), self.new_value_edit.toPlainText()
-        )
+        self.field_added.emit(self.new_key_edit.text(), value_text(self.new_value_edit))
