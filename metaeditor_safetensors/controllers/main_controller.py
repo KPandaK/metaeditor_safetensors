@@ -462,12 +462,13 @@ class MainController(QObject):
     def on_raw_metadata_requested(self):
         if not self._current_file or self._saving:
             return
-        # What was typed in the custom fields list counts, as it does for
-        # save. A refused key stays typed in the list; the view still opens,
-        # since that is where the list sends ModelSpec fields it refuses.
+        # What was typed in the custom fields list is entered first. A refused
+        # key stays typed in the list and the view opens without it, since
+        # that is where the list sends ModelSpec fields it refuses.
         if not self._enter_typed_fields():
             self._view.set_status_message(
-                "A custom field's key was refused, so the raw metadata leaves it out."
+                "A custom field's key was refused, so it is left out of the raw "
+                "metadata. It stays typed in the list."
             )
         shown = shown_values(self._model.get_all_data())
         dialog = RawMetadataDialog(to_text(shown), self._view)

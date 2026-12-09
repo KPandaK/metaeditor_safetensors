@@ -391,23 +391,37 @@ def test_a_modelspec_field_refused_in_the_list_is_edited_in_the_view(ui, tmp_pat
 
 
 def test_typed_custom_fields_are_entered_before_the_view_opens(ui, tmp_path):
-    # The brief leaves this open (inbox): typed fields are entered as for save
+    """verifies: FLOW-RAW-METADATA-R17"""
     open_file(ui, tmp_path)
     ui.type_new_custom_field("typed", "not added yet")
     ui.type_custom_key("ss_network_dim", "network_dim")
     ui.press("Ctrl+Shift+R")
     assert shown(ui)["typed"] == "not added yet"
     assert "network_dim" in shown(ui) and "ss_network_dim" not in shown(ui)
+    assert "left out" not in ui.status_message
     ui.close_raw_metadata()
+    assert ("typed", "not added yet") in ui.custom_fields
+    assert ui.new_custom_field == ("", "")
 
-    # A refused key stays typed in the list, and the view opens without it
+
+def test_a_refused_typed_key_is_left_out_of_the_view(ui, tmp_path):
+    """verifies: FLOW-RAW-METADATA-R18"""
+    open_file(ui, tmp_path)
     ui.type_new_custom_field("modelspec.author", "refused")
+    ui.type_custom_key("ss_network_dim", "modelspec.network_dim")
+
     ui.press("Ctrl+Shift+R")
     assert ui.raw_metadata_shown
+    assert "left out" in ui.status_message
     assert shown(ui)["modelspec.author"] == "Tester"
+    assert "modelspec.network_dim" not in shown(ui)
+    assert "ss_network_dim" in shown(ui)
     ui.close_raw_metadata()
+
     assert ui.new_custom_field == ("modelspec.author", "refused")
     assert "Edit it in the form" in (ui.custom_field_error() or "")
+    assert ("modelspec.network_dim", "32") in ui.custom_fields
+    assert ui.custom_field_error("ss_network_dim") is not None
 
 
 def test_apply_refuses_when_the_metadata_changed_under_the_view(ui, tmp_path):
