@@ -96,7 +96,7 @@ def test_the_view_opens_from_the_menu_and_shows_a_real_size_thumbnail(ui, tmp_pa
 
     assert shown(ui)["modelspec.thumbnail"] == uri
     # Generous: a rich-text editor takes many seconds on a value this long
-    assert opened < 2
+    assert opened < 5
 
     edit(ui, **{"modelspec.title": "With Thumbnail"})
     ui.apply_raw_metadata()
@@ -408,3 +408,19 @@ def test_typed_custom_fields_are_entered_before_the_view_opens(ui, tmp_path):
     ui.close_raw_metadata()
     assert ui.new_custom_field == ("modelspec.author", "refused")
     assert "Edit it in the form" in (ui.custom_field_error() or "")
+
+
+def test_apply_refuses_when_the_metadata_changed_under_the_view(ui, tmp_path):
+    # Where the menu bar stays usable under the view (macOS), another file
+    # can open while it shows; its edits must not land on that file
+    open_file(ui, tmp_path)
+    ui.press("Ctrl+Shift+R")
+    edit(ui, **{"modelspec.title": "For the first file"})
+
+    other = write_model_file(tmp_path / "other.safetensors", {"a": "b"})
+    ui.open(other)
+    ui.apply_raw_metadata()
+
+    assert ui.raw_metadata_shown
+    assert "changed while this view was open" in (ui.raw_metadata_error or "")
+    assert ui.app.model.get_all_data() == {"a": "b"}

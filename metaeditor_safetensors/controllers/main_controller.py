@@ -494,6 +494,13 @@ class MainController(QObject):
     def _apply_raw_metadata(
         self, dialog: RawMetadataDialog, shown: Dict[str, str], text: str
     ):
+        if shown_values(self._model.get_all_data()) != shown:
+            # Only if something reached the metadata past the modal view
+            dialog.show_error(
+                "The metadata changed while this view was open. Copy your "
+                "edits, close the view and open it again."
+            )
+            return
         try:
             edited = read_text(text, shown.keys())
         except RawMetadataError as error:

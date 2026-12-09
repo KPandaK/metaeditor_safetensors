@@ -267,7 +267,6 @@ class UiDriver:
             widget.mapTo(self.view, widget.rect().center()),
         )
         QTest.keyClick(window, key)
-        QTest.qWait(50)
 
     def edit_raw_metadata(self, text: str):
         """Replace the raw metadata view's text, as select all and paste do."""
@@ -275,16 +274,15 @@ class UiDriver:
         editor.setFocus()
         editor.selectAll()
         editor.insertPlainText(text)
-        QTest.qWait(50)
 
     def apply_raw_metadata(self):
         QTest.mouseClick(self._raw_view.apply_button, Qt.MouseButton.LeftButton)
-        QTest.qWait(50)
+        self.wait_until_settled()
 
     def close_raw_metadata(self):
         """Close the raw metadata view with Escape, as without applying."""
         QTest.keyClick(self._raw_view.editor, Qt.Key.Key_Escape)
-        QTest.qWait(50)
+        self.wait_until_settled()
 
     def click_clear_thumbnail(self):
         QTest.mouseClick(self.view.ui.clear_thumbnail_btn, Qt.MouseButton.LeftButton)
