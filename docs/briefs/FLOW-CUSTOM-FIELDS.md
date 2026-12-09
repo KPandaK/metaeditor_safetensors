@@ -62,4 +62,4 @@ None.
 
 ## Changes
 
-- 2026-12-08: created, ready. Custom fields are the keys ModelSpec 1.0.1 does not define. A new key is trimmed, then refused when empty, already held by another field, a ModelSpec field, or under the `modelspec.` prefix; the prefix refusal keeps the product from writing into the ModelSpec's namespace until the owner decides otherwise. An empty value keeps its key. Whether the list can be changed with no file open or during a save is left to the form's rules (FLOW-OPEN-FILE-R01, FLOW-SAVE-R04).
+- 2026-12-08: created, ready. Custom fields are the keys ModelSpec 1.0.1 does not define. A new key is trimmed, then refused when empty, already held by another field, a ModelSpec field, or under the `modelspec.` prefix; the prefix refusal is the owner's decision (2026-12-08), so the product never writes a key into the ModelSpec's namespace that the ModelSpec does not define. An empty value keeps its key. Whether the list can be changed with no file open or during a save is left to the form's rules (FLOW-OPEN-FILE-R01, FLOW-SAVE-R04).
