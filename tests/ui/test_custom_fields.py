@@ -293,7 +293,7 @@ def test_a_refused_key_is_shown_as_typed_not_as_markup(ui, tmp_path):
 
 
 def test_a_key_typed_without_enter_is_asked_about_before_closing(ui, tmp_path):
-    """verifies: FLOW-CUSTOM-FIELDS-R04, verifies: FLOW-CUSTOM-FIELDS-R11"""
+    """verifies: FLOW-CUSTOM-FIELDS-R16, verifies: FLOW-CUSTOM-FIELDS-R11"""
     path = open_file(ui, tmp_path)
     ui.type_custom_key("my.notes", "my.renamed")
 
@@ -311,7 +311,7 @@ def test_a_key_typed_without_enter_is_asked_about_before_closing(ui, tmp_path):
 
 
 def test_a_key_typed_without_enter_is_saved(ui, tmp_path):
-    """verifies: FLOW-CUSTOM-FIELDS-R04"""
+    """verifies: FLOW-CUSTOM-FIELDS-R16"""
     path = open_file(ui, tmp_path)
     ui.type_custom_key("my.notes", "my.renamed")
 
@@ -431,8 +431,7 @@ def test_a_refused_new_field_stops_save_open_and_close(ui, tmp_path, monkeypatch
 
 
 def test_a_refused_typed_key_stops_save_open_and_close(ui, tmp_path):
-    """A key typed over a field and not entered is entered first, and a
-    refused one stops the action like a refused new field."""
+    """verifies: FLOW-CUSTOM-FIELDS-R15, verifies: FLOW-CUSTOM-FIELDS-R16"""
     path = open_file(ui, tmp_path)
     before = path.read_bytes()
     ui.set_custom_value("my.notes", "edited")
