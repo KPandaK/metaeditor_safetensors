@@ -438,3 +438,43 @@ def test_apply_refuses_when_the_metadata_changed_under_the_view(ui, tmp_path):
     assert ui.raw_metadata_shown
     assert "changed while this view was open" in (ui.raw_metadata_error or "")
     assert ui.app.model.get_all_data() == {"a": "b"}
+
+
+def test_values_an_editor_would_change_survive_apply(ui, tmp_path):
+    """verifies: FLOW-RAW-METADATA-R09, verifies: FLOW-RAW-METADATA-R12
+    verifies: FLOW-RAW-METADATA-R14
+    """
+    odd = {"nbsp": "no\u00a0break", "lines": "one\u2028two\u2029three"}
+    path = open_file(ui, tmp_path, {**FILE, **odd})
+
+    # Untouched: closing asks nothing, and applying changes nothing
+    ui.press("Ctrl+Shift+R")
+    ui.close_raw_metadata()
+    assert ui.prompts == []
+    ui.press("Ctrl+Shift+R")
+    ui.apply_raw_metadata()
+    assert not ui.raw_metadata_shown
+    assert not ui.has_unsaved_changes
+
+    # An edit elsewhere keeps them exactly
+    ui.press("Ctrl+Shift+R")
+    edit(ui, **{"modelspec.title": "Edited"})
+    ui.apply_raw_metadata()
+    assert not ui.raw_metadata_shown
+    ui.press("Ctrl+S")
+    saved = read_metadata(path)
+    assert saved["nbsp"] == odd["nbsp"] and saved["lines"] == odd["lines"]
+    assert saved["modelspec.title"] == "Edited"
+
+
+def test_text_typed_in_the_view_is_applied_as_typed(ui, tmp_path):
+    """verifies: FLOW-RAW-METADATA-R10"""
+    open_file(ui, tmp_path)
+    ui.press("Ctrl+Shift+R")
+    text = ui.raw_metadata_text.replace(
+        '"modelspec.title": "Raw Model"', '"modelspec.title": "Raw\u00a0Model"'
+    )
+    ui.edit_raw_metadata(text)
+    assert ui.raw_metadata_text == text
+    ui.apply_raw_metadata()
+    assert ui.app.model.get_value("modelspec.title") == "Raw\u00a0Model"

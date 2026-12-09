@@ -33,8 +33,17 @@ def shown_values(metadata: Dict[str, Any]) -> Dict[str, str]:
     return {key: metadata_value_as_string(value) for key, value in metadata.items()}
 
 
+# Characters a text editor would change as it shows them (no-break space to
+# space, line and paragraph separators to line breaks), so the text holds
+# them escaped. They only ever occur inside JSON strings.
+_ESCAPED = {"\u00a0": "\\u00a0", "\u2028": "\\u2028", "\u2029": "\\u2029"}
+
+
 def to_text(shown: Dict[str, str]) -> str:
-    return json.dumps(shown, indent=2, ensure_ascii=False)
+    text = json.dumps(shown, indent=2, ensure_ascii=False)
+    for char, escape in _ESCAPED.items():
+        text = text.replace(char, escape)
+    return text
 
 
 class _Pairs(list):

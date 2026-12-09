@@ -141,7 +141,7 @@ class UiDriver:
 
     @property
     def raw_metadata_text(self) -> str:
-        return str(self._raw_view.editor.toPlainText())
+        return self._raw_view.text()
 
     @property
     def raw_metadata_error(self) -> Optional[str]:

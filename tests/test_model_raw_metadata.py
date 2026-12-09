@@ -108,3 +108,13 @@ def test_reordering_or_reformatting_is_no_change():
     shown = {"a": "1", "b": "2"}
     edited = read_text('{"b":"2",\n\n   "a":"1"}', shown.keys())
     assert not changes(shown, edited)
+
+
+def test_characters_an_editor_would_change_are_shown_escaped():
+    """verifies: FLOW-RAW-METADATA-R01"""
+    shown = {"nbsp": "a\u00a0b", "line\u2028key": "c\u2028d\u2029e"}
+    text = to_text(shown)
+    assert not {"\u00a0", "\u2028", "\u2029"} & set(text)
+    for code in ("00a0", "2028", "2029"):
+        assert "\\u" + code in text
+    assert read_text(text, shown.keys()) == shown

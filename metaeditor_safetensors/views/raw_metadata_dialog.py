@@ -50,7 +50,7 @@ class RawMetadataDialog(QDialog):
         # Return types a line break in the text; only a click applies
         self.apply_button.setAutoDefault(False)
         self.apply_button.clicked.connect(
-            lambda: self.apply_requested.emit(self.editor.toPlainText())
+            lambda: self.apply_requested.emit(self.text())
         )
         self.cancel_button.clicked.connect(self.reject)
 
@@ -64,7 +64,14 @@ class RawMetadataDialog(QDialog):
 
     def is_edited(self) -> bool:
         """Whether the text differs from what the view showed when it opened."""
-        return bool(self.editor.toPlainText() != self._shown)
+        return self.text() != self._shown
+
+    def text(self) -> str:
+        """The text exactly as it stands, unlike toPlainText, which turns
+        no-break spaces into spaces and line separators into line breaks."""
+        raw = str(self.editor.document().toRawText())
+        # Qt ends each line with a paragraph separator
+        return raw.replace("\u2029", "\n")
 
     def show_error(self, message: str):
         self.error_label.setText(message)
