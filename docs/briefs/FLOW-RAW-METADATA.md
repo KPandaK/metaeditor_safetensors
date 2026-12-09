@@ -86,4 +86,4 @@ None.
 
 ## Changes
 
-- 2026-12-08: created, ready. The view is modal, so it and the form never hold different edits. It accepts only one JSON object of string keys and string values, refusing the whole apply otherwise; an apply changes only what the user changed in the text, so values that are not strings keep PRD-METAEDITOR-R12's handling. Added or renamed keys follow the custom fields list's rules on spaces and the `modelspec.` prefix, so neither creates a key the other would refuse.
+- 2026-12-08: created, ready. The view is modal, so it and the form never hold different edits. It accepts only one JSON object of string keys and string values, refusing the whole apply otherwise; an apply changes only what the user changed in the text, so values that are not strings keep PRD-METAEDITOR-R12's handling. Added or renamed keys follow the custom fields list's rules on spaces and the `modelspec.` prefix, so neither creates a key the other would refuse; refusing undefined `modelspec.` keys is the owner's decision (2026-12-08).
