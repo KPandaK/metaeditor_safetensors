@@ -20,7 +20,9 @@ from metaeditor_safetensors.widgets.optional_date_time_edit import (
 
 
 def test_missing_or_unreadable_date_shows_no_date():
-    """verifies: PRD-METAEDITOR-R01"""
+    """verifies: PRD-METAEDITOR-R01
+    verifies: FLOW-EDIT-FORM-R05
+    """
     assert iso_string_to_datetime("") == NO_DATE
     assert iso_string_to_datetime(None) == NO_DATE
     assert iso_string_to_datetime("not a date") == NO_DATE
@@ -32,7 +34,9 @@ def test_no_date_writes_nothing():
 
 
 def test_date_round_trips_as_a_string():
-    """verifies: PRD-METAEDITOR-R06"""
+    """verifies: PRD-METAEDITOR-R06
+    verifies: FLOW-EDIT-FORM-R04
+    """
     dt = QDateTime(QDate(2024, 5, 6), QTime(7, 8, 9))
     text = datetime_to_iso_string(dt)
 
@@ -50,6 +54,8 @@ def test_date_widget_starts_with_no_date(qtbot):
 
 
 def test_tags_are_one_comma_separated_string():
-    """verifies: PRD-METAEDITOR-R06"""
+    """verifies: PRD-METAEDITOR-R06
+    verifies: FLOW-EDIT-FORM-R03
+    """
     assert normalize_tags("anime, style ,, lora ") == "anime, style, lora"
     assert normalize_tags("") == ""

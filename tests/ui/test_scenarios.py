@@ -30,7 +30,9 @@ COMPLETE = {
 
 
 def test_opening_a_file_changes_nothing(ui, tmp_path):
-    """verifies: PRD-METAEDITOR-R01"""
+    """verifies: PRD-METAEDITOR-R01
+    verifies: FLOW-OPEN-FILE-R02
+    """
     path = write_model_file(tmp_path / "good.safetensors", COMPLETE)
     before = path.read_bytes()
 
@@ -45,7 +47,9 @@ def test_opening_a_file_changes_nothing(ui, tmp_path):
 
 
 def test_editing_and_saving_keeps_everything_else(ui, tmp_path):
-    """verifies: PRD-METAEDITOR-R03, verifies: PRD-METAEDITOR-R12"""
+    """verifies: PRD-METAEDITOR-R03, verifies: PRD-METAEDITOR-R12
+    verifies: FLOW-EDIT-FORM-R01, verifies: FLOW-SAVE-R01
+    """
     path = write_model_file(tmp_path / "good.safetensors", COMPLETE)
     ui.open(path)
 
@@ -193,7 +197,9 @@ def test_compliance_names_what_is_missing_or_invalid(ui, tmp_path):
 def test_a_failed_save_stays_on_screen_while_the_hash_check_finishes(
     ui, tmp_path, monkeypatch
 ):
-    """verifies: PRD-METAEDITOR-R04"""
+    """verifies: PRD-METAEDITOR-R04
+    verifies: FLOW-SAVE-R05
+    """
     path = write_model_file(
         tmp_path / "nohash.safetensors", {"modelspec.title": "No Hash"}
     )

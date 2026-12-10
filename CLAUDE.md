@@ -4,10 +4,6 @@
 
 Every rule here serves this goal; where none fits a case, do what serves it best. The product brief says it in full.
 
-## Getting started
-
-The harness was adopted on 2026-12-07 into a codebase that already works. The product brief (`PRD-METAEDITOR`) and the stack (ADR 0004) are written; the flow briefs are not. In a planning session, write a flow brief for each flow the product brief lists, starting where work is planned next, and add `verifies:` citations to the tests that cover it. Delete this section once every listed flow has a brief.
-
 ## How we work
 
 - **MetaEditor Safetensors is built agentically.** Agents specify, implement, verify and review; the owner sets direction and makes the calls listed under Decide the details. Verification is the bottleneck, so prefer a check a machine runs over a person reading a diff. When an agent gets something wrong, fix the harness (brief, skill, check, hook) as well as the code. A lesson goes in the harness, not in an agent's memory, which other agents never see; memory is for what does not belong in the repository.

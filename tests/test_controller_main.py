@@ -155,7 +155,9 @@ def test_saving_never_adds_the_modelspec_version(app, qtbot, make_file):
 def test_untouched_keys_are_kept_and_non_strings_saved_as_json_text(
     app, qtbot, make_raw_file
 ):
-    """verifies: PRD-METAEDITOR-R12"""
+    """verifies: PRD-METAEDITOR-R12
+    verifies: FLOW-SAVE-R06
+    """
     path = make_raw_file(
         "model.safetensors",
         {
@@ -213,7 +215,9 @@ def test_non_string_values_are_shown_as_json_text_with_a_notice(
 
 
 def test_file_without_date_shows_no_date_and_writes_none(app, qtbot, make_file):
-    """verifies: PRD-METAEDITOR-R01"""
+    """verifies: PRD-METAEDITOR-R01
+    verifies: FLOW-EDIT-FORM-R05
+    """
     path = make_file("model.safetensors", {"modelspec.title": "T"})
 
     open_and_check(app, qtbot, path)
@@ -306,7 +310,9 @@ def test_hash_check_runs_in_the_background_and_shows_progress(
 
 
 def test_failed_save_as_keeps_the_open_file(app, qtbot, make_file, mocker, tmp_path):
-    """verifies: PRD-METAEDITOR-R04"""
+    """verifies: PRD-METAEDITOR-R04
+    verifies: FLOW-SAVE-R09
+    """
     path = make_file("model.safetensors", {"modelspec.title": "T"})
     open_and_check(app, qtbot, path)
     app._view.ui.title_edit.setText("Changed")
@@ -336,6 +342,7 @@ def test_failed_save_as_keeps_the_open_file(app, qtbot, make_file, mocker, tmp_p
 def test_save_as_moves_to_the_new_file_after_success(
     app, qtbot, make_file, mocker, tmp_path
 ):
+    # verifies: FLOW-SAVE-R07, verifies: FLOW-SAVE-R14
     path = make_file("model.safetensors", {"modelspec.title": "T"})
     open_and_check(app, qtbot, path)
     app._view.ui.title_edit.setText("Changed")
@@ -384,7 +391,9 @@ def test_discard_opens_the_other_file(dirty_app, qtbot, mocker):
 
 
 def test_save_then_opens_the_other_file(dirty_app, qtbot, mocker):
-    """verifies: PRD-METAEDITOR-R10"""
+    """verifies: PRD-METAEDITOR-R10
+    verifies: FLOW-SAVE-R11
+    """
     app, first, second = dirty_app
     mocker.patch.object(app, "_ask_unsaved_changes", return_value=Button.Save)
 
@@ -425,7 +434,9 @@ def test_close_and_exit_ask_about_unsaved_changes(dirty_app, mocker):
 
 
 def test_save_on_close_saves_then_closes(dirty_app, qtbot, mocker):
-    """verifies: PRD-METAEDITOR-R10"""
+    """verifies: PRD-METAEDITOR-R10
+    verifies: FLOW-SAVE-R11
+    """
     app, first, _ = dirty_app
     app._view.show()
     mocker.patch.object(app, "_ask_unsaved_changes", return_value=Button.Save)
