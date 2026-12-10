@@ -285,3 +285,17 @@ def test_clearing_the_thumbnail_removes_its_key(ui, tmp_path):
     ui.press("Ctrl+S")
 
     assert "modelspec.thumbnail" not in read_metadata(path)
+
+
+def test_set_hash_is_a_button_centred_in_the_dark_status_bar(ui, tmp_path):
+    ui.use_theme("dark-modern")
+    wrong = {**COMPLETE, "modelspec.hash_sha256": "0x" + "0" * 64}
+
+    ui.open(write_model_file(tmp_path / "badhash.safetensors", wrong))
+    ui.screenshot("dark-hash-offer")
+    ui.screenshot("dark-hash-offer-status-bar", ui.status_bar_area)
+
+    assert ui.hash_offer_shown
+    button, bar = ui.set_hash_button_area, ui.status_bar_area
+    assert abs(button.center().y() - bar.center().y()) <= 1
+    assert button.height() < bar.height()
