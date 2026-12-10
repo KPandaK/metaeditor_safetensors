@@ -90,6 +90,19 @@ class UiDriver:
         return bool(self.view.set_hash_button.isVisible())
 
     @property
+    def set_hash_button_area(self) -> QRect:
+        """Where the Set Hash button sits in the window."""
+        return self._area_of(self.view.set_hash_button)
+
+    @property
+    def status_bar_area(self) -> QRect:
+        """Where the status bar sits in the window."""
+        return self._area_of(self.view.statusBar())
+
+    def _area_of(self, widget) -> QRect:
+        return QRect(widget.mapTo(self.view, QPoint(0, 0)), widget.size())
+
+    @property
     def non_string_notice(self) -> Optional[str]:
         notice = self.view.non_string_notice
         return notice.text() if notice.isVisible() else None
@@ -252,6 +265,11 @@ class UiDriver:
         QTest.mouseClick(self.view.set_hash_button, Qt.MouseButton.LeftButton)
         self.wait_until_idle()
 
+    def use_theme(self, theme_id: str):
+        """Switch the app's theme, as choosing it in Settings does."""
+        assert self.app.theme_service.apply_theme(theme_id)
+        self.wait_until_settled()
+
     def answer_prompts(self, answer: str):
         """Answer every later unsaved-changes prompt with save, discard or cancel."""
         self._answer = ANSWERS[answer]
@@ -306,14 +324,15 @@ class UiDriver:
             last = now
         raise AssertionError("the window was still changing after %d ms" % timeout_ms)
 
-    def screenshot(self, name: str) -> Optional[Path]:
-        """Save the window as UI_SHOTS/<name>.png when UI_SHOTS is set."""
+    def screenshot(self, name: str, area: Optional[QRect] = None) -> Optional[Path]:
+        """Save the window, or one area of it, as UI_SHOTS/<name>.png when
+        UI_SHOTS is set."""
         folder = os.environ.get("UI_SHOTS")
         if not folder:
             return None
         path = Path(folder) / f"{name}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.view.grab().save(str(path))
+        self.view.grab(area or self.view.rect()).save(str(path))
         return path
 
     def shutdown(self):
