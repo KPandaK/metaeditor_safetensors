@@ -19,7 +19,7 @@ Where the flow starts and what the user does to begin it.
 
 ## Steps
 
-Numbered. Each step names the layout the user is looking at by ID and what they see and do. State changes the user can observe go here; internal mechanics do not.
+Numbered. Each step names the layout the user is looking at by ID and what they see and do. State changes the user can observe go here; internal mechanics do not. For a step that can take more than a moment, such as reading a large file or encoding an image, say that it runs in the background (PRD-METAEDITOR-R11) and what happens when the user saves, opens another file or closes meanwhile.
 
 1. On `LAY-...`, the user ...
 2. ...

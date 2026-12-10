@@ -295,3 +295,37 @@ def test_an_image_within_the_limit_is_set_without_asking(ui, tmp_path):
 
     assert size_offers(ui) == []
     assert held_size(ui) == (150, 120)
+
+
+def test_a_thumbnail_in_the_file_over_the_limit_is_kept_as_it_is(ui, tmp_path):
+    """verifies: FLOW-SET-THUMBNAIL-R19"""
+    ui.set_thumbnail_size_limit("0.1")
+    held = image_to_data_uri(
+        read_image(str(write_noise(tmp_path / "big.png", 400, 300)))
+    )
+    assert len(held) > 100_000
+    path = write_model_file(
+        tmp_path / "model.safetensors", {**MODEL, "modelspec.thumbnail": held}
+    )
+
+    ui.open(path)
+
+    assert size_offers(ui) == []
+    assert ui.thumbnail == held
+    assert ui.thumbnail_shown is not None
+    assert not ui.has_unsaved_changes
+
+
+def test_changing_the_limit_keeps_the_thumbnail_held(ui, tmp_path):
+    """verifies: FLOW-SET-THUMBNAIL-R20"""
+    open_model(ui, tmp_path)
+    picture = write_noise(tmp_path / "picture.png", 400, 300)
+    assert 100_000 < stored_size(picture) < 2_000_000
+    ui.set_thumbnail(picture)
+    held = ui.thumbnail
+
+    ui.set_thumbnail_size_limit("0.1")
+
+    assert size_offers(ui) == []
+    assert ui.thumbnail == held
+    assert held_size(ui) == (400, 300)

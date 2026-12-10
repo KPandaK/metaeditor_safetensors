@@ -15,6 +15,10 @@ Read this before setting up a checkout, running the app or tests, or when a buil
 - `just run` compiles, then starts the app.
 - `just package` builds the packaged build for this OS with PyInstaller (ADR 0006): the spec, its data files and its trim list are in `packaging/`. It smoke-tests the build offscreen, writes the archive to `build/release/` and prints its size. Give it a timeout of 10 minutes. A module the app imports only indirectly, or a new data file, goes in `packaging/metaeditor.spec`. The `Packaged build` workflow runs the same script on Windows, macOS and Linux for every pull request, and on a `v*` tag it attaches the archives to a draft release.
 
+## Background work
+
+- Connect a worker's signals to slots of a `QObject` that lives on the UI thread, decorated with `@Slot`. A signal connected to a lambda or plain function runs it on the emitting thread, so the handler touches widgets off the UI thread, and a test that happens to pass hides it.
+
 ## Test and check
 
 - `just test` runs the pytest suite with coverage. One module: `poetry run pytest tests/test_service_config.py -v`.
