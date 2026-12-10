@@ -2,6 +2,7 @@
 the user did not touch (FLOW-CUSTOM-FIELDS-R03)."""
 
 import random
+import time
 
 import pytest
 from PySide6.QtGui import QTextCursor
@@ -9,7 +10,7 @@ from PySide6.QtWidgets import QPlainTextEdit, QTextEdit
 
 from metaeditor_safetensors.widgets.exact_text import (
     ExactText,
-    shown,
+    Shown,
     splice,
     value_text,
 )
@@ -20,18 +21,18 @@ SPECIAL = [
     ("\r\n", "\n"),
     ("\r", "\n"),
     ("\n", "\n"),
-    (" ", "\n"),
-    ("﷐", "\n"),
-    ("﷑", "\n"),
-    (" ", " "),
-    ("😀", "\U0001f600"),
+    ("\u2029", "\n"),
+    ("\ufdd0", "\n"),
+    ("\ufdd1", "\n"),
+    ("\u2028", "\u2028"),
+    ("\ud83d\ude00", "\U0001f600"),
     ("\ud800", ""),
     ("\udc00", ""),
 ]
 
 
 def edit(value: str, after: str) -> str:
-    return splice(value, shown(value), after)
+    return splice(value, Shown(value), after)
 
 
 def box_with(qtbot, box, value: str):
@@ -48,25 +49,25 @@ def test_shown_is_what_the_box_shows(qtbot, box, special, shows):
     """verifies: FLOW-CUSTOM-FIELDS-R03"""
     widget = box()
     qtbot.addWidget(widget)
-    value = f"a{special}b c\td"
+    value = f"a{special}b\u00a0c\td"
     widget.setPlainText(value)
 
-    assert shown(value).text == value_text(widget)
-    assert shown(value).text == f"a{shows}b c\td"
+    assert Shown(value).text == value_text(widget)
+    assert Shown(value).text == f"a{shows}b\u00a0c\td"
 
 
 @pytest.mark.parametrize("special", [special for special, _ in SPECIAL])
 def test_no_edit_keeps_the_value(special):
     """verifies: FLOW-CUSTOM-FIELDS-R03"""
     value = f"{special}x{special}y{special}"
-    assert edit(value, shown(value).text) == value
+    assert edit(value, Shown(value).text) == value
 
 
-@pytest.mark.parametrize("special", ["\r\n", "\r", " ", "﷐"])
+@pytest.mark.parametrize("special", ["\r\n", "\r", "\u2029", "\ufdd0"])
 def test_edits_keep_the_characters_around_them(special):
     """verifies: FLOW-CUSTOM-FIELDS-R03"""
     value = f"one{special}two{special}three"
-    text = shown(value).text  # "one\ntwo\nthree"
+    text = Shown(value).text  # "one\ntwo\nthree"
 
     assert edit(value, "!" + text) == f"!one{special}two{special}three"
     assert edit(value, text.replace("two", "2")) == f"one{special}2{special}three"
@@ -113,33 +114,33 @@ def test_an_edit_in_two_places_keeps_what_lies_between():
 
 def test_a_surrogate_pair_is_edited_as_one_character():
     """verifies: FLOW-CUSTOM-FIELDS-R03"""
-    value = "a😀b"
-    assert edit(value, "a\U0001f600!b") == "a😀!b"
+    value = "a\ud83d\ude00b"
+    assert edit(value, "a\U0001f600!b") == "a\ud83d\ude00!b"
     assert edit(value, "ab") == "ab"
 
 
 def test_clearing_the_box_empties_the_value():
     """verifies: FLOW-CUSTOM-FIELDS-R03"""
-    assert edit("a\r\nb ", "") == ""
+    assert edit("a\r\nb\u2029", "") == ""
     assert edit("\ud800abc", "") == ""
 
 
 def test_random_edits_show_what_the_user_typed():
     """verifies: FLOW-CUSTOM-FIELDS-R03"""
-    alphabet = ["a", "b", "\n", "\r", "\r\n", " ", "﷐", "\ud800"]
-    alphabet += ["😀", " "]
-    typed = ["a", "b", "\n", " ", "\U0001f600"]
+    alphabet = ["a", "b", "\n", "\r", "\r\n", "\u2029", "\ufdd0", "\ud800"]
+    alphabet += ["\ud83d\ude00", "\u00a0"]
+    typed = ["a", "b", "\n", "\u00a0", "\U0001f600"]
     rng = random.Random(71)
     for _ in range(3000):
         value = "".join(rng.choice(alphabet) for _ in range(rng.randrange(12)))
-        text = shown(value).text
+        text = Shown(value).text
         for _ in range(rng.randrange(1, 3)):
             start = rng.randrange(len(text) + 1)
             stop = rng.randrange(start, len(text) + 1)
             insert = "".join(rng.choice(typed) for _ in range(rng.randrange(3)))
             text = text[:start] + insert + text[stop:]
 
-        assert shown(edit(value, text)).text == text, repr(value)
+        assert Shown(edit(value, text)).text == text, repr(value)
 
 
 @pytest.mark.parametrize("box", [QTextEdit, QPlainTextEdit])
@@ -193,3 +194,19 @@ def test_exact_text_leaves_blocked_signals_blocked(qtbot):
     text.show("b")
 
     assert widget.signalsBlocked()
+
+
+def test_replacing_a_long_value_splices_quickly():
+    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    old_lines = "\r\n".join(f"old line {n}" for n in range(2000))
+    new_lines = "\n".join(f"new text {n}" for n in range(2000))
+    value = f"head\r\n{old_lines}\r\ntail"
+    after = f"head\n{new_lines}\ntail"
+    before = Shown(value)
+
+    started = time.perf_counter()
+    result = splice(value, before, after)
+    elapsed = time.perf_counter() - started
+
+    assert result == f"head\r\n{new_lines}\r\ntail"
+    assert elapsed < 0.1
