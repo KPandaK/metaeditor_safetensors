@@ -433,13 +433,22 @@ def test_thumbnail_size_limit_defaults_to_2_mb_and_persists(temp_config_file):
 
 @pytest.mark.parametrize(
     "stored,used",
-    [("lots", 2_000_000), (None, 2_000_000), (5, 100_000), (1.5e6, 1_500_000)],
+    [
+        ('"lots"', 2_000_000),
+        ("null", 2_000_000),
+        ("5", 100_000),
+        ("1.5e6", 1_500_000),
+        ("1e400", 2_000_000),
+        ("Infinity", 2_000_000),
+        ("-Infinity", 2_000_000),
+        ("NaN", 2_000_000),
+    ],
 )
 def test_an_unusable_thumbnail_size_limit_keeps_the_other_settings(
     temp_config_file, stored, used
 ):
     temp_config_file.write_text(
-        json.dumps({"theme": "dark", "thumbnail_size_limit": stored}), encoding="utf-8"
+        '{"theme": "dark", "thumbnail_size_limit": %s}' % stored, encoding="utf-8"
     )
 
     config = ConfigService(temp_config_file)

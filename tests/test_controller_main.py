@@ -11,15 +11,19 @@ import time
 
 import numpy as np
 import pytest
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 from safetensors import safe_open
 from safetensors.numpy import load_file, save_file
 
-from metaeditor_safetensors.controllers.main_controller import MainController
+from metaeditor_safetensors.controllers.main_controller import (
+    MainController,
+    ThumbnailSizeChoice,
+)
 from metaeditor_safetensors.models.metadata import Metadata
 from metaeditor_safetensors.services.modelspec_service import ModelSpecService
 from metaeditor_safetensors.services.safetensors_service import SafetensorsService
-from metaeditor_safetensors.services.utility import ModelType
+from metaeditor_safetensors.services.utility import ModelType, image_to_data_uri
 from metaeditor_safetensors.services.widget_binding_service import (
     WidgetBindingService,
 )
@@ -28,6 +32,7 @@ from metaeditor_safetensors.widgets.optional_date_time_edit import NO_DATE
 
 from .model_files import write_model_file
 
+CONTROLLER = "metaeditor_safetensors.controllers.main_controller"
 TENSORS = {"weight": np.arange(1024, dtype=np.float32)}
 Button = QMessageBox.StandardButton
 
@@ -448,41 +453,152 @@ def test_save_on_close_saves_then_closes(dirty_app, qtbot, mocker):
     assert file_metadata(first) == {"modelspec.title": "Edited"}
 
 
-def test_a_thumbnail_prepared_while_a_save_runs_is_not_set(app, mocker):
-    """verifies: FLOW-SET-THUMBNAIL-R17"""
-    mocker.patch.object(app._safetensor_service, "is_saving", return_value=True)
+class SlowStep:
+    """Stands in for a thumbnail step on the worker thread: it records the
+    thread it runs on and blocks until released, then returns result."""
 
-    app._hold_thumbnail("data:image/webp;base64,AAAA")
+    def __init__(self, result):
+        self.result = result
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.thread = None
+
+    def __call__(self, *args, **kwargs):
+        self.thread = threading.get_ident()
+        self.started.set()
+        self.release.wait(10)
+        return self.result
+
+
+def tiny_thumbnail():
+    image = QImage(4, 4, QImage.Format.Format_RGB32)
+    image.fill(0x3366CC)
+    return image, image_to_data_uri(image)
+
+
+def pick_slowly(app, mocker, limit, result=None):
+    """Pick an image whose preparation blocks until released."""
+    app._config_service.get_thumbnail_size_limit.return_value = limit
+    mocker.patch.object(app, "_pick_thumbnail_file", return_value="picked.png")
+    prepare = SlowStep(result or tiny_thumbnail())
+    mocker.patch(f"{CONTROLLER}.prepare_thumbnail", prepare)
+    app.on_set_thumbnail_requested()
+    assert prepare.started.wait(5)
+    return prepare
+
+
+def status(app):
+    return app._view.statusBar().currentMessage()
+
+
+def test_preparing_runs_in_the_background_and_says_so(app, qtbot, make_file, mocker):
+    """verifies: PRD-METAEDITOR-R11"""
+    open_and_check(app, qtbot, make_file("m.safetensors", {"modelspec.title": "M"}))
+
+    prepare = pick_slowly(app, mocker, limit=2_000_000)
+    qtbot.wait(50)  # the window keeps handling events meanwhile
+
+    assert prepare.thread != threading.get_ident()
+    assert status(app) == "Preparing the thumbnail..."
+    prepare.release.set()
+    qtbot.waitUntil(lambda: app._thumbnail_worker is None, timeout=5000)
+    assert app._model.get_value("modelspec.thumbnail", None) == tiny_thumbnail()[1]
+
+
+def test_downscaling_runs_in_the_background_and_says_so(app, qtbot, make_file, mocker):
+    """verifies: PRD-METAEDITOR-R11"""
+    open_and_check(app, qtbot, make_file("m.safetensors", {"modelspec.title": "M"}))
+    image, data_uri = tiny_thumbnail()
+    mocker.patch.object(
+        app, "_ask_thumbnail_size", return_value=ThumbnailSizeChoice.DOWNSCALE
+    )
+    downscale = SlowStep(data_uri)
+    mocker.patch(f"{CONTROLLER}.downscale_to_limit", downscale)
+
+    prepare = pick_slowly(app, mocker, limit=10, result=(image, data_uri))
+    prepare.release.set()
+    # The offer is answered here, on this thread, before downscaling starts
+    qtbot.waitUntil(downscale.started.is_set, timeout=5000)
+    qtbot.wait(50)
+
+    assert downscale.thread not in (None, threading.get_ident())
+    assert status(app) == "Downscaling the thumbnail..."
+    downscale.release.set()
+    qtbot.waitUntil(lambda: app._thumbnail_worker is None, timeout=5000)
+    assert app._model.get_value("modelspec.thumbnail", None) == data_uri
+
+
+def test_an_image_prepared_while_a_save_runs_gets_no_offer_and_is_not_set(
+    app, qtbot, make_file, mocker
+):
+    """verifies: FLOW-SET-THUMBNAIL-R17"""
+    open_and_check(app, qtbot, make_file("m.safetensors", {"modelspec.title": "M"}))
+    ask = mocker.patch.object(app, "_ask_thumbnail_size")
+
+    prepare = pick_slowly(app, mocker, limit=10)  # over the limit
+    mocker.patch.object(app._safetensor_service, "is_saving", return_value=True)
+    prepare.release.set()
+    qtbot.waitUntil(lambda: app._thumbnail_worker is None, timeout=5000)
+
+    ask.assert_not_called()
+    assert app._model.get_value("modelspec.thumbnail", None) is None
+    assert "a save started" in status(app)
+
+
+def test_an_image_is_not_set_if_a_save_ran_while_it_was_prepared(
+    app, qtbot, make_file, mocker
+):
+    """verifies: FLOW-SET-THUMBNAIL-R17"""
+    path = make_file("m.safetensors", {"modelspec.title": "M"})
+    open_and_check(app, qtbot, path)
+    app._model.set_value("modelspec.title", "Edited")
+    mocker.patch.object(
+        app, "_ask_thumbnail_size", return_value=ThumbnailSizeChoice.KEEP
+    )
+
+    prepare = pick_slowly(app, mocker, limit=10)  # over the limit
+    save_and_wait(app, qtbot, app._save_current_file)
+    assert file_metadata(path)["modelspec.title"] == "Edited"
+    prepare.release.set()
+    qtbot.waitUntil(lambda: app._thumbnail_worker is None, timeout=5000)
 
     assert app._model.get_value("modelspec.thumbnail", None) is None
-    assert "a save started" in app._view.statusBar().currentMessage()
+    assert "a save started" in status(app)
+    assert not app._model.is_dirty()
 
 
 def test_opening_another_file_drops_the_thumbnail_being_prepared_at_once(
-    app, qtbot, make_file
+    app, qtbot, make_file, mocker
 ):
     """verifies: PRD-METAEDITOR-R11, verifies: FLOW-SET-THUMBNAIL-R18"""
     first = make_file("first.safetensors", {"modelspec.title": "First"})
     second = make_file("second.safetensors", {"modelspec.title": "Second"})
     open_and_check(app, qtbot, first)
-    started = threading.Event()
-    release = threading.Event()
-
-    def slow_prepare(is_cancelled):
-        started.set()
-        release.wait(10)
-        return "data:image/webp;base64,AAAA"
-
-    app._run_thumbnail_work(slow_prepare, app._hold_thumbnail)
-    assert started.wait(5)
+    prepare = pick_slowly(app, mocker, limit=2_000_000)
 
     began = time.monotonic()
     open_and_check(app, qtbot, second)
     took = time.monotonic() - began
-    release.set()
+    prepare.release.set()
     qtbot.waitUntil(lambda: not app._abandoned_thumbnail_workers, timeout=5000)
 
     assert took < 2, "opening waited for the thumbnail being prepared"
     assert app._thumbnail_worker is None
     assert app._model.get_value("modelspec.thumbnail", None) is None
     assert not app._model.is_dirty()
+
+
+def test_an_image_exactly_at_the_limit_is_set_without_asking(
+    app, qtbot, make_file, mocker
+):
+    """verifies: FLOW-SET-THUMBNAIL-R16"""
+    open_and_check(app, qtbot, make_file("m.safetensors", {"modelspec.title": "M"}))
+    ask = mocker.patch.object(app, "_ask_thumbnail_size")
+    image, data_uri = tiny_thumbnail()
+
+    prepare = pick_slowly(app, mocker, limit=len(data_uri), result=(image, data_uri))
+    prepare.release.set()
+    qtbot.waitUntil(lambda: app._thumbnail_worker is None, timeout=5000)
+
+    ask.assert_not_called()
+    assert app._model.get_value("modelspec.thumbnail", None) == data_uri

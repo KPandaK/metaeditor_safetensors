@@ -66,7 +66,7 @@ class SettingsDialog(QDialog):
         # Theme tab
         self._setup_theme_tab()
 
-        # General tab (placeholder)
+        # General tab
         self._setup_general_tab()
 
         # Button box

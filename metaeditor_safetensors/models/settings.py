@@ -1,3 +1,4 @@
+import math
 from enum import Enum
 from typing import Any, List
 
@@ -26,5 +27,7 @@ class Settings(BaseModel):
         """A limit edited by hand into something unusable falls back to the
         default, or up to the smallest limit, without losing other settings."""
         if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return DEFAULT_THUMBNAIL_SIZE_LIMIT
+        if not math.isfinite(value):
             return DEFAULT_THUMBNAIL_SIZE_LIMIT
         return max(MIN_THUMBNAIL_SIZE_LIMIT, int(value))
