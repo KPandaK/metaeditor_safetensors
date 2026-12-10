@@ -81,23 +81,23 @@ def test_deleting_a_line_break_removes_all_of_it():
 
 
 def test_a_typed_line_break_is_a_newline():
-    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    """verifies: FLOW-CUSTOM-FIELDS-R03, verifies: FLOW-CUSTOM-FIELDS-R17, verifies: FLOW-CUSTOM-FIELDS-R19"""
     assert edit("a\r\nb", "a\nb\nc") == "a\r\nb\nc"
 
 
 def test_a_typed_line_break_after_a_lone_return_stays_two_breaks():
-    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    """verifies: FLOW-CUSTOM-FIELDS-R03, verifies: FLOW-CUSTOM-FIELDS-R18, verifies: FLOW-CUSTOM-FIELDS-R19"""
     assert edit("a\rb", "a\n\nb") == "a\r\rb"
 
 
 def test_deleting_between_a_return_and_a_newline_keeps_two_breaks():
-    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    """verifies: FLOW-CUSTOM-FIELDS-R03, verifies: FLOW-CUSTOM-FIELDS-R18"""
     assert edit("x\rY\nz", "x\n\nz") == "x\r\n\nz"
     assert edit("\r\rab\nc", "\n\n\nc") == "\r\r\n\nc"
 
 
 def test_a_pasted_block_replaces_only_what_it_covers():
-    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    """verifies: FLOW-CUSTOM-FIELDS-R03, verifies: FLOW-CUSTOM-FIELDS-R17, verifies: FLOW-CUSTOM-FIELDS-R19"""
     value = "keep\r\nold one\r\nold two\r\nkeep"
     assert edit(value, "keep\nnew block\nkeep") == "keep\r\nnew block\r\nkeep"
     assert edit("keep\r\nkeep", "keep\nnew\nlines\nkeep") == (
