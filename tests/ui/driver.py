@@ -6,8 +6,9 @@ answers to prompts. Screenshots go to the folder in `UI_SHOTS`, if set.
 """
 
 import os
+from contextlib import contextmanager
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Iterator, List, Optional, Tuple
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence, QTextDocument
@@ -296,10 +297,9 @@ class UiDriver:
         self.app.controller._pick_thumbnail_file = (  # type: ignore[method-assign]
             lambda: str(path) if path else ""
         )
-        watcher = self._while_modal(self._answer_size_offer)
-        QTest.mouseClick(self.view.ui.set_thumbnail_btn, Qt.MouseButton.LeftButton)
-        self.wait_until_idle(timeout_ms=30000)
-        watcher.stop()
+        with self._while_modal(self._answer_size_offer):
+            QTest.mouseClick(self.view.ui.set_thumbnail_btn, Qt.MouseButton.LeftButton)
+            self.wait_until_idle(timeout_ms=30000)
 
     def answer_size_offers(self, answer: str):
         """Answer every later thumbnail size offer with downscale, keep or cancel."""
@@ -318,9 +318,8 @@ class UiDriver:
             widget.close()
             return True
 
-        watcher = self._while_modal(look)
-        QTest.mouseClick(self.view.ui.view_thumbnail_btn, Qt.MouseButton.LeftButton)
-        watcher.stop()
+        with self._while_modal(look):
+            QTest.mouseClick(self.view.ui.view_thumbnail_btn, Qt.MouseButton.LeftButton)
         self.wait_until_idle()
         return shown[0] if shown else None
 
@@ -372,9 +371,8 @@ class UiDriver:
         self._in_settings(enter)
 
     def _in_settings(self, handle):
-        watcher = self._while_modal(handle)
-        self.menu("File/Settings...")
-        watcher.stop()
+        with self._while_modal(handle):
+            self.menu("File/Settings...")
 
     def use_theme(self, theme_id: str):
         """Switch the app's theme, as choosing it in Settings does."""
@@ -498,9 +496,11 @@ class UiDriver:
         QTest.mouseClick(button, Qt.MouseButton.LeftButton)
         return True
 
-    def _while_modal(self, handle) -> QTimer:
-        """Hand each modal window that opens to handle until it says it
-        dealt with one; a modal window blocks the caller until it closes."""
+    @contextmanager
+    def _while_modal(self, handle) -> Iterator[None]:
+        """While the block runs, hand each modal window that opens to handle
+        until it says it dealt with one; a modal window blocks the caller
+        until it closes."""
         timer = QTimer()
 
         def check():
@@ -510,7 +510,14 @@ class UiDriver:
 
         timer.timeout.connect(check)
         timer.start(20)
-        return timer
+        try:
+            yield
+        finally:
+            # The timer holds check, which holds the timer and this driver: a
+            # loop through Qt that Python cannot see, so it would keep the
+            # whole app alive. Disconnecting breaks it.
+            timer.stop()
+            timer.timeout.disconnect(check)
 
     def _ask(self) -> QMessageBox.StandardButton:
         self.prompts.append("unsaved changes")
