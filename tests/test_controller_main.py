@@ -602,3 +602,30 @@ def test_an_image_exactly_at_the_limit_is_set_without_asking(
 
     ask.assert_not_called()
     assert app._model.get_value("modelspec.thumbnail", None) == data_uri
+
+
+def test_a_downscaled_image_is_not_set_if_a_save_ran_while_it_shrank(
+    app, qtbot, make_file, mocker
+):
+    """verifies: FLOW-SET-THUMBNAIL-R17"""
+    path = make_file("m.safetensors", {"modelspec.title": "M"})
+    open_and_check(app, qtbot, path)
+    app._model.set_value("modelspec.title", "Edited")
+    image, data_uri = tiny_thumbnail()
+    mocker.patch.object(
+        app, "_ask_thumbnail_size", return_value=ThumbnailSizeChoice.DOWNSCALE
+    )
+    downscale = SlowStep(data_uri)
+    mocker.patch(f"{CONTROLLER}.downscale_to_limit", downscale)
+
+    prepare = pick_slowly(app, mocker, limit=10, result=(image, data_uri))
+    prepare.release.set()
+    qtbot.waitUntil(downscale.started.is_set, timeout=5000)
+    save_and_wait(app, qtbot, app._save_current_file)
+    assert file_metadata(path)["modelspec.title"] == "Edited"
+    downscale.release.set()
+    qtbot.waitUntil(lambda: app._thumbnail_worker is None, timeout=5000)
+
+    assert app._model.get_value("modelspec.thumbnail", None) is None
+    assert "a save started" in status(app)
+    assert not app._model.is_dirty()
