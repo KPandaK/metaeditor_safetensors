@@ -30,6 +30,7 @@ Every add, edit and remove changes the metadata the product holds at once, so th
 ## Variations and errors
 
 - **A key the product refuses.** A key that is empty after its spaces are removed, a key the metadata already holds under another field, a key that is a ModelSpec field, or a key that starts with `modelspec.`, a prefix that belongs to the ModelSpec, so a later version could give it a meaning. Keys are compared exactly, letter case included: `Modelspec.Title` is not the ModelSpec title, and renaming a field to its own key is no change. The product says which of these it is and, for a ModelSpec field, where to edit that field instead. Nothing changes, and what the user typed stays so they can correct it.
+- **A value whose line breaks take other forms**, such as carriage return and line feed, as files from some tools hold them. The characters the user did not touch keep their form, and each break the user sees stays one break: a typed break is a line feed, or a carriage return where a line feed would merge with a kept carriage return before it.
 - **A value that is not a string.** It shows as its JSON text, with the notice PRD-METAEDITOR-R13 requires. Left alone, saving stores it as PRD-METAEDITOR-R12 says; once the user edits it, it holds the text they typed.
 - **An empty value.** A field may be added with an empty value or have its value cleared; it stays, with an empty value, until the user removes it.
 - **A key with spaces at either end, or a `modelspec.` key the ModelSpec does not define,** written by another tool, is listed as it is and its value can be edited. Renaming it checks the new key like any other.
@@ -52,6 +53,9 @@ Every add, edit and remove changes the metadata the product holds at once, so th
 - **FLOW-CUSTOM-FIELDS-R14**: When the user saves, saves as, opens another file or closes the product while a key or value is typed for a new custom field and not yet added, the product shall first add that field as Add would.
 - **FLOW-CUSTOM-FIELDS-R15**: When a key entered as FLOW-CUSTOM-FIELDS-R14 or FLOW-CUSTOM-FIELDS-R16 says is refused, the product shall show why and shall neither save, open the other file nor close.
 - **FLOW-CUSTOM-FIELDS-R16**: When the user saves, saves as, opens another file or closes the product while a key typed into an existing custom field is not yet entered, the product shall first enter it as a rename.
+- **FLOW-CUSTOM-FIELDS-R17**: When the user edits a custom field's value, the product shall keep every character the user did not change exactly as it was, line-break characters included.
+- **FLOW-CUSTOM-FIELDS-R18**: When the user edits a custom field's value, the product shall hold each line break the user sees as exactly one line break.
+- **FLOW-CUSTOM-FIELDS-R19**: When the user types a line break in a custom field's value, the product shall hold it as a line feed, or as a carriage return where a line feed would join a kept carriage return before it into one break.
 
 ## Out of scope
 
@@ -65,6 +69,7 @@ None.
 
 ## Changes
 
+- 2026-12-10: added R17 to R19 from implementation (custom fields, PR #71), settling the form of line breaks that R03 left open. Untouched characters keep their form, each visible break is one break, and a typed break is a line feed unless it would merge with a kept carriage return. R03 is unchanged. These are the orchestrator's calls.
 - 2026-12-08: step 5 notes that opening the raw metadata view enters typed fields too, and is the exception to R15 (FLOW-RAW-METADATA-R17, FLOW-RAW-METADATA-R18).
 - 2026-12-08: added R14, R15 and R16 from implementation (custom fields, PR #71): a new field typed but not added (R14), or a key typed into an existing field but not entered (R16), is entered before a save, an open or a close, and a refused key stops that action (R15) so nothing typed is lost. Covering renames is the orchestrator's judgment.
 - 2026-12-08: created, ready. Custom fields are the keys ModelSpec 1.0.1 does not define. A new key is trimmed, then refused when empty, already held by another field, a ModelSpec field, or under the `modelspec.` prefix; the prefix refusal is the owner's decision (2026-12-08), so the product never writes a key into the ModelSpec's namespace that the ModelSpec does not define. An empty value keeps its key. Whether the list can be changed with no file open or during a save is left to the form's rules (FLOW-OPEN-FILE-R01, FLOW-SAVE-R04).

@@ -1,7 +1,7 @@
 import logging
 from enum import Enum
 from functools import lru_cache
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, List, Optional, Set
 
 from PySide6.QtCore import QDateTime, Qt
 from PySide6.QtGui import QPixmap
@@ -102,13 +102,20 @@ class WidgetBindingService:
             # Convert value if needed
             converted_value = binding.to_metadata_converter(raw_value)
 
-            # Update metadata with source tracking
-            self._metadata_service.set_value(  # type: ignore
-                binding.field_key,
-                converted_value,
-                source=ChangeSource.USER,
-                source_widget=binding.widget,
-            )
+            # A cleared form field holds no key (FLOW-EDIT-FORM-R02)
+            if converted_value == "":
+                self._metadata_service.remove_value(  # type: ignore
+                    binding.field_key,
+                    source=ChangeSource.USER,
+                    source_widget=binding.widget,
+                )
+            else:
+                self._metadata_service.set_value(  # type: ignore
+                    binding.field_key,
+                    converted_value,
+                    source=ChangeSource.USER,
+                    source_widget=binding.widget,
+                )
 
             logger.debug(f"Widget changed: {binding.field_key} = {converted_value}")
 
@@ -116,6 +123,10 @@ class WidgetBindingService:
             logger.error(
                 f"Error updating metadata from widget {binding.field_key}: {e}"
             )
+
+    def bound_keys(self) -> Set[str]:
+        """The metadata keys the form's widgets show."""
+        return {binding.field_key for binding in self._bindings}
 
     def initialize_widgets_from_metadata(self) -> None:
         logger.debug("Initializing all widgets from metadata")

@@ -274,6 +274,7 @@ class MainView(QMainWindow):
         self.ui.set_thumbnail_btn.setEnabled(enabled)
         self.ui.view_thumbnail_btn.setEnabled(enabled)
         self.ui.clear_thumbnail_btn.setEnabled(enabled)
+        self.ui.custom_fields.setEnabled(enabled)
 
     def _is_valid_safetensors_file(self, urls):
         for url in urls:

@@ -30,6 +30,7 @@ from ..services.widget_binding_service import (
     normalize_tags,
 )
 from ..widgets.collapsible_section import CollapsibleSection
+from ..widgets.custom_fields_list import CustomFieldsList
 from ..widgets.image_widget import ImageWidget
 from ..widgets.optional_date_time_edit import OptionalDateTimeEdit
 from ..widgets.vertical_scroll_area import VerticalScrollArea
@@ -80,6 +81,13 @@ class Ui_EditorPanel(object):
         self.usage_section = self._create_usage_section(form_column)
         self.usage_section.setExpanded(True)
         left_column.addWidget(self.usage_section)
+
+        self.custom_fields_section = CollapsibleSection(form_column)
+        self.custom_fields_section.setMinimumSize(QSize(0, 0))
+        self.custom_fields = CustomFieldsList(self.custom_fields_section)
+        self.custom_fields_section.add_widget(self.custom_fields)
+        self.custom_fields_section.setExpanded(True)
+        left_column.addWidget(self.custom_fields_section)
 
         left_column.addItem(
             QSpacerItem(
@@ -401,6 +409,9 @@ class Ui_EditorPanel(object):
             QCoreApplication.translate(
                 "EditorPanel", "License type (e.g., MIT, Apache-2.0, CC-BY-4.0).", None
             )
+        )
+        self.custom_fields_section.setTitle(
+            QCoreApplication.translate("EditorPanel", "Custom Fields", None)
         )
         self.thumbnail_group.setTitle(
             QCoreApplication.translate("EditorPanel", "Thumbnail", None)

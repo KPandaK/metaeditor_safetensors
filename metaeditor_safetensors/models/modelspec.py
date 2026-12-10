@@ -285,6 +285,16 @@ class ModelSpec(BaseModel):
         }
 
     @classmethod
+    def metadata_key(cls, field_name: str) -> str:
+        """The metadata key a field of this model is stored under."""
+        return cls.model_fields[field_name].alias or f"modelspec.{field_name}"
+
+    @classmethod
+    def field_keys(cls) -> frozenset[str]:
+        """The metadata keys ModelSpec 1.0.1 defines; any other is a custom field."""
+        return frozenset(cls.metadata_key(name) for name in cls.model_fields)
+
+    @classmethod
     def get_required_fields(
         cls, requirement: FieldRequirement, category: ModelType
     ) -> List[str]:
@@ -314,8 +324,7 @@ class ModelSpec(BaseModel):
                         arg.category == FieldCategory.GENERAL
                         or arg.category == relevant_category
                     ):
-                        alias = model_fields[field_name].alias
-                        field_list.append(alias or f"modelspec.{field_name}")
+                        field_list.append(cls.metadata_key(field_name))
                     break
 
         # Fields the ModelSpec requires only for one model type
@@ -329,13 +338,10 @@ class ModelSpec(BaseModel):
 
     def get_present_fields(self) -> Set[str]:
         present = set()
-        fields = type(self).model_fields.items()
-        for field_name, field_info in fields:
+        for field_name in type(self).model_fields:
             value = getattr(self, field_name)
             if value is not None and value != "":
-                # Use the alias (actual metadata key) if available
-                key = field_info.alias or f"modelspec.{field_name}"
-                present.add(key)
+                present.add(self.metadata_key(field_name))
         return present
 
     def analyze_compliance(
