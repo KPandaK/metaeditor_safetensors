@@ -283,3 +283,25 @@ def test_moving_a_line_among_a_few_repeated_lines_keeps_their_line_breaks():
 
     assert Shown(result).text == after
     assert result.replace("\r\n", "").count("\n") <= 1
+
+
+LONE = chr(0xD800)
+
+
+@pytest.mark.parametrize(
+    ("value", "after", "kept"),
+    [
+        # Lines matched where a stretch starts
+        (f"x\r\ny{LONE}\r\ny\r\na\r", "y\nx\ny\na\nq", f"y\nx\r\ny{LONE}\r\na\rq"),
+        # Lines matched where a stretch ends
+        ("y\r\ny\r\na\r", "\ny\na\ny", "\r\ny\r\na\ry"),
+        # A short stretch of repeated lines, matched exactly
+        ("x\na\r\nx\na\r", "a\nx\na\nq", "a\r\nx\na\rq"),
+        # Only a line unique on both sides anchors a match
+        (f"a{LONE}\na\ny", "y\na\na", f"y\na{LONE}\na"),
+        (f"a\ny\ny{LONE}", "y\ny\na", f"y\ny{LONE}\na"),
+    ],
+)
+def test_matched_lines_keep_their_own_characters(value, after, kept):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    assert splice(value, Shown(value), after) == kept
