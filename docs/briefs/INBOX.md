@@ -8,3 +8,4 @@ A planning pass resolves each entry by updating a brief or ADR and then deletes 
 
 ## Open
 
+- [ ] 2026-12-10 FLOW-EDIT-FORM: no requirement says that editing a form text box (description, usage hint) keeps the characters the user did not touch, or how a typed line break is written beside a kept carriage return; FLOW-CUSTOM-FIELDS-R17 to R19 say both for custom fields only. Meanwhile both boxes follow those three rules, and the tests cite FLOW-EDIT-FORM-R01 and R07.

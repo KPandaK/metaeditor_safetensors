@@ -175,7 +175,7 @@ class UiDriver:
     def text_of(self, name: str) -> str:
         widget = self.field(name)
         if isinstance(widget, (QTextEdit, QPlainTextEdit)):
-            return widget.toPlainText()
+            return value_text(widget)
         if isinstance(widget, QComboBox):
             return widget.currentText()
         return str(widget.text())
@@ -192,12 +192,24 @@ class UiDriver:
             QTest.qWait(50)
 
     def type_into(self, name: str, text: str, replace: bool = True):
+        """Type text into the field, in place of what it holds, or with
+        replace unset at the end of it."""
         widget = self.field(name)
         widget.setFocus()
         if replace:
             QTest.keyClick(widget, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
             QTest.keyClick(widget, Qt.Key.Key_Delete)
+        else:
+            QTest.keyClick(widget, Qt.Key.Key_End, Qt.KeyboardModifier.ControlModifier)
         QTest.keyClicks(widget, text)
+        QTest.qWait(50)
+
+    def press_in(self, name: str, shortcut: str):
+        """Press a key or shortcut such as "Backspace" or "Ctrl+V" in the field."""
+        widget = self.field(name)
+        widget.setFocus()
+        sequence = QKeySequence(shortcut)[0]  # type: ignore[index]
+        QTest.keyClick(widget, sequence.key(), sequence.keyboardModifiers())
         QTest.qWait(50)
 
     def press(self, shortcut: str):
