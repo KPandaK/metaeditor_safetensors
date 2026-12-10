@@ -14,9 +14,10 @@ and the rest of the value stays exactly as it was.
 """
 
 import re
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
+from collections import Counter
 from difflib import SequenceMatcher
-from typing import List, Tuple, Union
+from typing import Dict, List, Tuple, Union
 
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtWidgets import QPlainTextEdit, QTextEdit
@@ -30,10 +31,10 @@ _BREAKS = frozenset("\r\u2029\ufdd0\ufdd1")
 _SPECIAL = re.compile(
     r"\r\n|[\r\u2029\ufdd0\ufdd1]|[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]"
 )
-# A line break, or the text between two
-_TOKEN = re.compile(r"\n|[^\n]+")
-# The most old tokens times new tokens an edit is matched over; matching
-# grows much faster than that product, and runs on each keystroke
+# A line with its line break, or the last line without one
+_LINE = re.compile(r"[^\n]*\n|[^\n]+")
+# The most old lines times new lines a stretch with no line unique to both
+# sides is matched over line by line; past it, lines are matched greedily
 MATCH_LIMIT = 10_000
 
 
@@ -117,14 +118,114 @@ def _common_suffix(a: str, b: str, limit: int) -> int:
     return low
 
 
-def _tokens(text: str) -> Tuple[List[str], List[int]]:
-    """The line breaks and the runs of text between them, and where each
-    starts, ending with the text's length."""
-    tokens = _TOKEN.findall(text)
-    starts = [0]
-    for token in tokens:
-        starts.append(starts[-1] + len(token))
-    return tokens, starts
+def _lines(text: str) -> Tuple[List[str], List[int]]:
+    """The lines of text, each with its line break, and where each starts."""
+    lines = _LINE.findall(text)
+    starts = []
+    at = 0
+    for line in lines:
+        starts.append(at)
+        at += len(line)
+    return lines, starts
+
+
+def _increasing(pairs: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
+    """The longest run of pairs, in their order, whose first items increase."""
+    tails: List[int] = []  # index in pairs ending the best run of each length
+    back = [-1] * len(pairs)
+    for n, (old, _) in enumerate(pairs):
+        low, high = 0, len(tails)
+        while low < high:
+            middle = (low + high) // 2
+            if pairs[tails[middle]][0] < old:
+                low = middle + 1
+            else:
+                high = middle
+        size = low
+        back[n] = tails[size - 1] if size else -1
+        if size == len(tails):
+            tails.append(n)
+        else:
+            tails[size] = n
+    run = []
+    n = tails[-1] if tails else -1
+    while n != -1:
+        run.append(pairs[n])
+        n = back[n]
+    return run[::-1]
+
+
+def _unique_anchors(
+    a: List[str], b: List[str], a0: int, a1: int, b0: int, b1: int
+) -> List[Tuple[int, int]]:
+    """Lines that occur once in a[a0:a1] and once in b[b0:b1], as many of
+    them as keep their order on both sides."""
+    count_a = Counter(a[a0:a1])
+    count_b = Counter(b[b0:b1])
+    where_a = {a[i]: i for i in range(a0, a1) if count_a[a[i]] == 1}
+    pairs = [
+        (where_a[b[j]], j)
+        for j in range(b0, b1)
+        if count_b[b[j]] == 1 and b[j] in where_a
+    ]
+    return _increasing(pairs)
+
+
+def _greedy(
+    a: List[str], b: List[str], a0: int, a1: int, b0: int, b1: int
+) -> List[Tuple[int, int]]:
+    """Match each line of a[a0:a1] to the next equal line of b[b0:b1]."""
+    where_b: Dict[str, List[int]] = {}
+    for j in range(b0, b1):
+        where_b.setdefault(b[j], []).append(j)
+    pairs = []
+    next_b = b0
+    for i in range(a0, a1):
+        places = where_b.get(a[i])
+        if places:
+            k = bisect_left(places, next_b)
+            if k < len(places):
+                pairs.append((i, places[k]))
+                next_b = places[k] + 1
+    return pairs
+
+
+def _match_lines(a: List[str], b: List[str]) -> List[Tuple[int, int]]:
+    """Pairs of equal lines of a and b, in order on both sides.
+
+    A patience diff: the common start and end of each stretch match, then
+    lines unique to both sides anchor it and the stretches between anchors
+    are matched the same way. A stretch with no unique line is matched
+    exactly when small, and greedily otherwise, so a line equal on both
+    sides is matched wherever its order allows. It takes about N log N.
+    """
+    pairs: List[Tuple[int, int]] = []
+    stretches = [(0, len(a), 0, len(b))]
+    while stretches:
+        a0, a1, b0, b1 = stretches.pop()
+        while a0 < a1 and b0 < b1 and a[a0] == b[b0]:
+            pairs.append((a0, b0))
+            a0, b0 = a0 + 1, b0 + 1
+        while a0 < a1 and b0 < b1 and a[a1 - 1] == b[b1 - 1]:
+            a1, b1 = a1 - 1, b1 - 1
+            pairs.append((a1, b1))
+        if a0 == a1 or b0 == b1:
+            continue
+        anchors = _unique_anchors(a, b, a0, a1, b0, b1)
+        if anchors:
+            for i, j in anchors:
+                pairs.append((i, j))
+                stretches.append((a0, i, b0, j))
+                a0, b0 = i + 1, j + 1
+            stretches.append((a0, a1, b0, b1))
+        elif (a1 - a0) * (b1 - b0) <= MATCH_LIMIT:
+            matcher = SequenceMatcher(None, a[a0:a1], b[b0:b1], autojunk=False)
+            for i, j, size in matcher.get_matching_blocks():
+                pairs.extend((a0 + i + k, b0 + j + k) for k in range(size))
+        else:
+            pairs.extend(_greedy(a, b, a0, a1, b0, b1))
+    pairs.sort()
+    return pairs
 
 
 def _join(pieces: List[Tuple[bool, str]]) -> str:
@@ -149,10 +250,10 @@ def _join(pieces: List[Tuple[bool, str]]) -> str:
 def splice(value: str, before: Shown, after: str) -> str:
     """The value after the user changed the box from before.text to after.
 
-    Only what changed between the two texts is replaced: the lines and line
-    breaks the two share keep the value's own characters, so even an edit
-    that changes two places at once, such as moving text by dragging it,
-    leaves what lies between them alone. When a change sits beside a
+    Only what changed between the two texts is replaced: the text and the
+    whole lines the two share keep the value's own characters, so even an
+    edit that changes two places at once, such as moving a line by dragging
+    it, leaves what lies between them alone. When a change sits beside a
     character it repeats, which side it lands on is a guess, as in any
     text diff.
     """
@@ -160,27 +261,34 @@ def splice(value: str, before: Shown, after: str) -> str:
     limit = min(len(old), len(after))
     start = _common_prefix(old, after, limit)
     end = _common_suffix(old, after, limit - start)
-    old_tokens, old_starts = _tokens(old[start : len(old) - end])
-    new_middle = after[start : len(after) - end]
-    new_tokens, new_starts = _tokens(new_middle)
+    old_lines, old_starts = _lines(old[start : len(old) - end])
+    new_lines, new_starts = _lines(after[start : len(after) - end])
 
-    pieces = [(True, value[: before.origin(start)])]
-    if len(old_tokens) * len(new_tokens) > MATCH_LIMIT:
-        # Too many lines to match while the user types: the whole changed
-        # part is new, and the common start and end are still kept exactly
-        pieces.append((False, new_middle))
-    else:
-        matcher = SequenceMatcher(None, old_tokens, new_tokens, autojunk=False)
-        for tag, old_from, old_to, new_from, new_to in matcher.get_opcodes():
-            if tag == "equal":
-                first = before.origin(start + old_starts[old_from])
-                last = before.origin(start + old_starts[old_to])
-                pieces.append((True, value[first:last]))
-            else:
-                pieces.append(
-                    (False, new_middle[new_starts[new_from] : new_starts[new_to]])
-                )
-    pieces.append((True, value[before.origin(len(old) - end) :]))
+    # Stretches the two texts share: (where in old, where in after, length)
+    shared = [(0, 0, start)]
+    for i, j in _match_lines(old_lines, new_lines):
+        shared.append((start + old_starts[i], start + new_starts[j], len(old_lines[i])))
+    shared.append((len(old) - end, len(after) - end, end))
+
+    pieces: List[Tuple[bool, str]] = []
+
+    def keep(old_from: int, old_to: int):
+        pieces.append((True, value[before.origin(old_from) : before.origin(old_to)]))
+
+    old_at = new_at = 0
+    for old_from, new_from, size in shared:
+        # Between two shared stretches, keep what the changed part's own
+        # start and end still share
+        gap_old = old[old_at:old_from]
+        gap_new = after[new_at:new_from]
+        gap_limit = min(len(gap_old), len(gap_new))
+        head = _common_prefix(gap_old, gap_new, gap_limit)
+        tail = _common_suffix(gap_old, gap_new, gap_limit - head)
+        keep(old_at, old_at + head)
+        pieces.append((False, gap_new[head : len(gap_new) - tail]))
+        keep(old_from - tail, old_from)
+        keep(old_from, old_from + size)
+        old_at, new_at = old_from + size, new_from + size
     return _join(pieces)
 
 

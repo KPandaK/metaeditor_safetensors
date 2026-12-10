@@ -202,11 +202,47 @@ def test_replacing_a_long_value_splices_quickly():
     new_lines = "\n".join(f"new text {n}" for n in range(2000))
     value = f"head\r\n{old_lines}\r\ntail"
     after = f"head\n{new_lines}\ntail"
-    before = Shown(value)
-
-    started = time.perf_counter()
-    result = splice(value, before, after)
-    elapsed = time.perf_counter() - started
+    result, elapsed = timed_splice(value, after)
 
     assert result == f"head\r\n{new_lines}\r\ntail"
+    assert elapsed < 0.1
+
+
+def timed_splice(value: str, after: str):
+    before = Shown(value)
+    started = time.perf_counter()
+    result = splice(value, before, after)
+    return result, time.perf_counter() - started
+
+
+def test_moving_a_line_of_a_long_value_keeps_every_other_line_break():
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    lines = [f"line {n}" for n in range(1000)]
+    moved = lines[1:] + lines[:1]
+
+    result, elapsed = timed_splice("\r\n".join(lines), "\n".join(moved))
+
+    assert result == "\r\n".join(lines[1:]) + "\nline 0"
+    assert elapsed < 0.1
+
+
+def test_editing_one_of_many_equal_lines_keeps_the_rest():
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    lines = ["same"] * 1000
+    changed = lines[:500] + ["diff"] + lines[501:]
+
+    result, elapsed = timed_splice("\r\n".join(lines), "\n".join(changed))
+
+    assert result == "\r\n".join(changed)
+    assert elapsed < 0.1
+
+
+def test_moving_a_line_among_equal_lines_keeps_every_other_line_break():
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    lines = ["a"] * 500 + ["b"] * 500
+    moved = lines[1:] + lines[:1]
+
+    result, elapsed = timed_splice("\r\n".join(lines), "\n".join(moved))
+
+    assert result == "\r\n".join(lines[1:]) + "\na"
     assert elapsed < 0.1
