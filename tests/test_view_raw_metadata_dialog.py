@@ -11,6 +11,7 @@ import pytest
 
 from metaeditor_safetensors.models.raw_metadata import changes, read_text, to_text
 from metaeditor_safetensors.views.raw_metadata_dialog import RawMetadataDialog
+from metaeditor_safetensors.widgets.exact_text import shown as box_shows
 
 # Characters Qt's editor turns into line breaks or drops when held raw.
 # A file never holds a high surrogate just before a low one: JSON reads
@@ -42,6 +43,8 @@ def test_an_untouched_view_gives_back_a_character_the_editor_alters(qtbot, char)
 def test_an_untouched_view_gives_back_every_character(qtbot):
     """verifies: FLOW-RAW-METADATA-R14, FLOW-RAW-METADATA-R09"""
     shown = {"every": EVERY_OTHER, "altered": "|".join(ALTERED)}
+    # The text holds nothing a text box shows other than as it is
+    assert box_shows(to_text(shown)).text == to_text(shown)
     dialog = opened(qtbot, shown)
     assert not dialog.is_edited()
     edited = read_text(dialog.text(), shown.keys())

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..widgets.custom_fields_list import value_text
+from ..widgets.exact_text import value_text
 
 
 class RawMetadataDialog(QDialog):
