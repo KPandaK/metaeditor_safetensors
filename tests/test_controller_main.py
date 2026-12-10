@@ -449,6 +449,7 @@ def test_save_on_close_saves_then_closes(dirty_app, qtbot, mocker):
 
 
 def test_a_thumbnail_prepared_while_a_save_runs_is_not_set(app, mocker):
+    """verifies: FLOW-SET-THUMBNAIL-R17"""
     mocker.patch.object(app._safetensor_service, "is_saving", return_value=True)
 
     app._hold_thumbnail("data:image/webp;base64,AAAA")
@@ -460,7 +461,7 @@ def test_a_thumbnail_prepared_while_a_save_runs_is_not_set(app, mocker):
 def test_opening_another_file_drops_the_thumbnail_being_prepared_at_once(
     app, qtbot, make_file
 ):
-    """verifies: PRD-METAEDITOR-R11"""
+    """verifies: PRD-METAEDITOR-R11, verifies: FLOW-SET-THUMBNAIL-R18"""
     first = make_file("first.safetensors", {"modelspec.title": "First"})
     second = make_file("second.safetensors", {"modelspec.title": "Second"})
     open_and_check(app, qtbot, first)
