@@ -4,34 +4,38 @@
 
 | Name                                                          |    Stmts |     Miss |   Cover |   Missing |
 |-------------------------------------------------------------- | -------: | -------: | ------: | --------: |
-| metaeditor\_safetensors/controllers/main\_controller.py       |      337 |       84 |     75% |116-123, 134-137, 161-165, 170, 187-188, 199, 212, 242, 259-263, 287-288, 291-306, 309, 312-314, 368-384, 388-392, 396-430, 435-436, 439-440, 446, 457-458, 479-481, 488-489, 500, 504, 537, 572 |
+| metaeditor\_safetensors/controllers/main\_controller.py       |      505 |       55 |     89% |37, 149-156, 167-170, 196-200, 205, 222-223, 236, 249, 279, 296-300, 324-325, 329-330, 346, 454-455, 496, 593, 625, 629-635, 688, 690, 694, 699, 706-707, 712-713, 719, 730-731, 754-756, 763-764, 778, 782, 815, 851 |
 | metaeditor\_safetensors/layouts/about\_ui\_layout.py          |      188 |        0 |    100% |           |
-| metaeditor\_safetensors/layouts/main\_ui\_layout.py           |      222 |        0 |    100% |           |
-| metaeditor\_safetensors/layouts/thumbnail\_ui\_layout.py      |       14 |        8 |     43% |  9-19, 22 |
-| metaeditor\_safetensors/models/metadata.py                    |       50 |        0 |    100% |           |
-| metaeditor\_safetensors/models/modelspec.py                   |      192 |       17 |     91% |242-249, 254-261, 267, 273, 275-276, 281, 310, 450 |
-| metaeditor\_safetensors/models/settings.py                    |       11 |        0 |    100% |           |
+| metaeditor\_safetensors/layouts/main\_ui\_layout.py           |      230 |        0 |    100% |           |
+| metaeditor\_safetensors/layouts/thumbnail\_ui\_layout.py      |       14 |        0 |    100% |           |
+| metaeditor\_safetensors/models/custom\_fields.py              |       23 |        0 |    100% |           |
+| metaeditor\_safetensors/models/metadata.py                    |       60 |        0 |    100% |           |
+| metaeditor\_safetensors/models/modelspec.py                   |      195 |       13 |     93% |242-249, 258, 267, 273, 275-276, 281, 320, 456 |
+| metaeditor\_safetensors/models/settings.py                    |       23 |        0 |    100% |           |
 | metaeditor\_safetensors/models/theme.py                       |       73 |        0 |    100% |           |
-| metaeditor\_safetensors/services/config\_service.py           |       74 |        1 |     99% |        22 |
+| metaeditor\_safetensors/services/config\_service.py           |       79 |        1 |     99% |        22 |
 | metaeditor\_safetensors/services/hash\_worker.py              |       25 |        3 |     88% |     38-40 |
 | metaeditor\_safetensors/services/model\_detection\_service.py |       74 |        5 |     93% |51-55, 102-103 |
 | metaeditor\_safetensors/services/modelspec\_service.py        |       53 |       13 |     75% |43-46, 62-65, 68, 82, 88, 98-100 |
 | metaeditor\_safetensors/services/safetensors\_service.py      |      170 |        8 |     95% |124, 143-146, 161, 280-281 |
 | metaeditor\_safetensors/services/save\_worker.py              |       20 |        0 |    100% |           |
-| metaeditor\_safetensors/services/theme\_service.py            |      190 |       18 |     91% |76, 84, 143-144, 224-226, 244-246, 251, 271, 279-280, 288-289, 295-296 |
-| metaeditor\_safetensors/services/utility.py                   |       79 |        4 |     95% |25-26, 81, 116 |
-| metaeditor\_safetensors/services/widget\_binding\_service.py  |      117 |       22 |     81% |67, 76, 115-116, 137, 166-167, 173-194, 204 |
+| metaeditor\_safetensors/services/theme\_service.py            |      190 |       17 |     91% |76, 84, 143-144, 224-226, 244-246, 251, 279-280, 288-289, 295-296 |
+| metaeditor\_safetensors/services/thumbnail\_worker.py         |       38 |        1 |     97% |        53 |
+| metaeditor\_safetensors/services/utility.py                   |      113 |        7 |     94% |25-26, 157-161, 186 |
+| metaeditor\_safetensors/services/widget\_binding\_service.py  |      121 |       22 |     82% |67, 76, 122-123, 148, 177-178, 184-205, 215 |
 | metaeditor\_safetensors/views/about\_dialog.py                |       49 |       10 |     80% |17-18, 65-66, 71-72, 75-78 |
-| metaeditor\_safetensors/views/main\_view.py                   |      205 |       26 |     87% |77, 262-263, 279-284, 287-291, 294-298, 301-308 |
-| metaeditor\_safetensors/views/settings\_dialog.py             |      165 |      137 |     17% |33-42, 47-68, 72-131, 135-150, 154-160, 163-166, 169-178, 181-202, 206-217, 221-226, 230-231, 235-243, 247-256, 260-269, 273-286, 290-298, 302-303 |
-| metaeditor\_safetensors/views/thumbnail\_dialog.py            |       18 |       12 |     33% |     10-31 |
+| metaeditor\_safetensors/views/main\_view.py                   |      206 |       26 |     87% |77, 262-263, 280-285, 288-292, 295-299, 302-309 |
+| metaeditor\_safetensors/views/settings\_dialog.py             |      182 |       29 |     84% |186, 198, 214, 216, 218, 229, 237, 243-248, 253, 257-265, 271-278, 296, 321, 332-333 |
+| metaeditor\_safetensors/views/thumbnail\_dialog.py            |       18 |        0 |    100% |           |
 | metaeditor\_safetensors/widgets/clickable\_image.py           |       58 |        5 |     91% |   101-106 |
-| metaeditor\_safetensors/widgets/collapsible\_section.py       |      163 |       16 |     90% |81, 115-116, 165-169, 215-216, 231-234, 265, 268 |
-| metaeditor\_safetensors/widgets/image\_widget.py              |       99 |       30 |     70% |53, 59-63, 82-89, 96, 116-122, 139-146, 149, 152, 155-166, 173 |
+| metaeditor\_safetensors/widgets/collapsible\_section.py       |      163 |       14 |     91% |81, 115-116, 165-169, 231-234, 265, 268 |
+| metaeditor\_safetensors/widgets/custom\_fields\_list.py       |      167 |        3 |     98% |   237-239 |
+| metaeditor\_safetensors/widgets/exact\_text.py                |      191 |        0 |    100% |           |
+| metaeditor\_safetensors/widgets/image\_widget.py              |       99 |       13 |     87% |53, 89, 116-122, 139-146, 149 |
 | metaeditor\_safetensors/widgets/optional\_date\_time\_edit.py |       18 |        2 |     89% |     29-30 |
 | metaeditor\_safetensors/widgets/status\_widget.py             |      113 |       15 |     87% |16, 166-172, 176-183, 187-189, 193-194, 199 |
 | metaeditor\_safetensors/widgets/vertical\_scroll\_area.py     |       17 |        1 |     94% |        22 |
-| **TOTAL**                                                     | **2794** |  **437** | **84%** |           |
+| **TOTAL**                                                     | **3475** |  **263** | **92%** |           |
 
 
 ## Setup coverage badge
