@@ -4,16 +4,22 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtGui import QImage, QPainter, QPixmap
 
 from metaeditor_safetensors.services.utility import (
+    Cancelled,
     data_uri_to_pixmap,
+    downscale_to_limit,
     filepath_to_data_uri,
     get_package_root,
     get_project_root,
+    image_to_data_uri,
+    megabytes_apart,
     pixmap_to_data_uri,
+    scaled_to_longer_side,
 )
 
 
@@ -527,24 +533,62 @@ class TestImageUtilities:
         assert converted_pixmap is not None
         assert not converted_pixmap.isNull()
 
-    def test_pixmap_save_failure(self, qapp, mocker, temp_dir):
-        """Test error handling when QPixmap.save() fails."""
-        # Create a mock pixmap that fails to save
-        mock_pixmap = mocker.MagicMock()
-        mock_pixmap.isNull.return_value = False
-        mock_pixmap.save.return_value = False  # Simulate save failure
+    def test_webp_write_failure(self, qapp, mocker, temp_dir):
+        """A WebP writer that fails raises ValueError naming WebP."""
+        writer = mocker.MagicMock()
+        writer.write.return_value = False
+        writer.errorString.return_value = "no plugin"
         mocker.patch(
-            "metaeditor_safetensors.services.utility.QPixmap",
-            return_value=mock_pixmap,
+            "metaeditor_safetensors.services.utility.QImageWriter",
+            return_value=writer,
         )
+        image = QImage(4, 4, QImage.Format.Format_RGB32)
+        image.fill(0)
 
-        # Create a test file (content doesn't matter since we're mocking)
-        test_file = os.path.join(temp_dir, "test.png")
-        with open(test_file, "wb") as f:
-            f.write(b"fake image data")
-
-        # Test that conversion raises an appropriate error
         with pytest.raises(ValueError) as exc_info:
-            filepath_to_data_uri(test_file)
+            image_to_data_uri(image)
 
-        assert "Failed to convert image to WebP" in str(exc_info.value)
+        assert "Failed to write WebP" in str(exc_info.value)
+
+
+class TestThumbnailSize:
+    def test_sizes_read_differently_from_the_limit(self):
+        """verifies: FLOW-SET-THUMBNAIL-R14"""
+        assert megabytes_apart(38_200_000, 2_000_000) == ("38.2 MB", "2.0 MB")
+        assert megabytes_apart(2_040_000, 2_000_000) == ("2.04 MB", "2.00 MB")
+        assert megabytes_apart(2_000_001, 2_000_000) == ("2.000001 MB", "2.000000 MB")
+
+    @staticmethod
+    def noise(width, height):
+        pixels = np.random.default_rng(3).integers(0, 256, (height, width, 4), np.uint8)
+        return QImage(
+            pixels.tobytes(), width, height, width * 4, QImage.Format.Format_RGB32
+        ).copy()
+
+    @pytest.mark.parametrize("width,height", [(300, 200), (120, 360), (4000, 6)])
+    def test_downscale_fits_and_is_at_most_a_tenth_too_small(self, qapp, width, height):
+        """verifies: FLOW-SET-THUMBNAIL-R15"""
+        image = self.noise(width, height)
+        limit = 40_000
+        size = len(image_to_data_uri(image))
+        assert size > limit
+
+        held = data_uri_to_pixmap(downscale_to_limit(image, size, limit))
+
+        assert held is not None
+        assert len(downscale_to_limit(image, size, limit)) <= limit
+        # Proportions kept to the nearest whole pixel, no side under 1
+        factor = max(held.width(), held.height()) / max(width, height)
+        assert abs(held.width() - width * factor) <= 1
+        assert abs(held.height() - height * factor) <= 1
+        assert min(held.width(), held.height()) >= 1
+        # The next size a tenth larger would not fit
+        bigger = min(
+            max(width, height), int(max(held.width(), held.height()) / 0.9) + 1
+        )
+        assert len(image_to_data_uri(scaled_to_longer_side(image, bigger))) > limit
+
+    def test_downscale_stops_when_cancelled(self, qapp):
+        image = self.noise(200, 200)
+        with pytest.raises(Cancelled):
+            downscale_to_limit(image, 200_000, 10_000, is_cancelled=lambda: True)
