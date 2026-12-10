@@ -39,17 +39,20 @@ The limit bounds what the thumbnail adds to the model file's metadata, which eve
 
 - **FLOW-SET-THUMBNAIL-R01**: When the user sets a thumbnail from an image the product can read, the product shall hold it as a WebP data URI in the thumbnail field and show it in the form.
 - **FLOW-SET-THUMBNAIL-R02**: When the user picks an image the product cannot read, the product shall say the thumbnail could not be set and keep the thumbnail as it was.
-- **FLOW-SET-THUMBNAIL-R03**: When the user picks an image whose stored size would be above the thumbnail size limit, the product shall say how large it would be and what the limit is, and offer to downscale it, keep it as chosen, or cancel, before it holds anything.
-- **FLOW-SET-THUMBNAIL-R04**: When the user chooses to downscale, the product shall hold the image shrunk with its proportions kept, with a stored size at or under the thumbnail size limit, and with sides no more than a tenth smaller than the largest that would fit.
+- ~~**FLOW-SET-THUMBNAIL-R03**~~: retired 2026-12-10, see FLOW-SET-THUMBNAIL-R14.
+- ~~**FLOW-SET-THUMBNAIL-R04**~~: retired 2026-12-10, see FLOW-SET-THUMBNAIL-R15.
 - **FLOW-SET-THUMBNAIL-R05**: When the user chooses to keep the image as chosen, the product shall hold it at its own size.
 - **FLOW-SET-THUMBNAIL-R06**: When the user cancels the size offer, the product shall keep the thumbnail as it was.
-- **FLOW-SET-THUMBNAIL-R07**: When the user picks an image whose stored size is at or under the thumbnail size limit, the product shall set it without asking.
+- ~~**FLOW-SET-THUMBNAIL-R07**~~: retired 2026-12-10, see FLOW-SET-THUMBNAIL-R16.
 - **FLOW-SET-THUMBNAIL-R08**: When the user views the thumbnail, the product shall show it in its own window at its own size, or smaller only to fit the screen.
 - **FLOW-SET-THUMBNAIL-R09**: When the user clears the thumbnail, the product shall no longer hold the thumbnail field.
 - **FLOW-SET-THUMBNAIL-R10**: When the user views the thumbnail and there is none, the product shall say there is no thumbnail to view.
 - **FLOW-SET-THUMBNAIL-R11**: Until the user changes it, the product shall use a thumbnail size limit of 2 MB.
 - **FLOW-SET-THUMBNAIL-R12**: When the user sets the thumbnail size limit in Settings, the product shall accept any size from 0.1 MB upward in steps of 0.1 MB and use it for the next image the user picks.
 - **FLOW-SET-THUMBNAIL-R13**: When the product starts, it shall use the thumbnail size limit the user last set.
+- **FLOW-SET-THUMBNAIL-R14**: When the user picks an image whose stored size would be above the thumbnail size limit, the product shall say how large it would be and what the limit is, and offer to downscale it, keep it as chosen, or cancel, before it holds anything.
+- **FLOW-SET-THUMBNAIL-R15**: When the user chooses to downscale, the product shall hold the image shrunk with its proportions kept, with a stored size at or under the thumbnail size limit, and with sides no more than a tenth smaller than the largest that would fit.
+- **FLOW-SET-THUMBNAIL-R16**: When the user picks an image whose stored size is at or under the thumbnail size limit, the product shall set it without asking.
 
 ## Out of scope
 
@@ -62,5 +65,5 @@ None.
 
 ## Changes
 
-- 2026-12-10: the owner overruled the 256-pixel limit. The limit now measures the thumbnail's stored size, defaults to 2 MB, and is a setting (R11 to R13 added); downscaling shrinks only as far as the limit needs. R03, R04 and R07 reworded in place, as no test on dev cites them. The setting's range, steps and the stored-size measure are the orchestrator's calls.
-- 2026-12-08: created. Set, View and Clear are as built; warning above a size limit and offering to downscale, never resizing without asking, is the owner's decision. Ready, not built: R03 to R07 are new, and R01, R02, R08, R09 and R10 have no test yet.
+- 2026-12-10: the owner overruled the 256-pixel limit. The limit now measures the thumbnail's stored size, defaults to 2 MB, and is a setting (R11 to R13 added); downscaling shrinks only as far as the limit needs. R03, R04 and R07, which measured pixels, are retired for R14, R15 and R16. The setting's range, steps and the stored-size measure are the orchestrator's calls.
+- 2026-12-08: created. Set, View and Clear are as built; the size limit is the owner's decision (warn and offer to downscale, never resize without asking), at 256 pixels on the longer side after ModelSpec 1.0.1's recommendation. Ready, not built: R03 to R07 are new, and R01, R02, R08, R09 and R10 have no test yet.
