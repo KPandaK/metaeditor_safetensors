@@ -23,10 +23,8 @@ from PySide6.QtWidgets import (
 
 from metaeditor_safetensors.app import App, build_app
 from metaeditor_safetensors.widgets.collapsible_section import CollapsibleSection
-from metaeditor_safetensors.widgets.custom_fields_list import (
-    CustomFieldsList,
-    value_text,
-)
+from metaeditor_safetensors.widgets.custom_fields_list import CustomFieldsList
+from metaeditor_safetensors.widgets.exact_text import value_text
 
 # The form's fields, by the name a scenario uses for them.
 FIELDS = {
@@ -126,7 +124,8 @@ class UiDriver:
 
     @property
     def custom_fields(self) -> List[Tuple[str, str]]:
-        """The custom fields list as shown: (key, value) for each row."""
+        """The custom fields list as shown: (key, value) for each row, with
+        each line break shown as "\\n"."""
         return [
             (row.key_edit.text(), value_text(row.value_edit))
             for row in self._custom_fields.rows

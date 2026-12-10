@@ -13,11 +13,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .exact_text import ExactText, value_text
+
 # Room for the theme's minimum text box height, padding and border
 VALUE_HEIGHT = 80
 BUTTON_WIDTH = 72
-# How Qt's document ends a paragraph: a line break in the value
-PARAGRAPH_SEPARATOR = "\u2029"
 
 
 def _value_edit(parent: QWidget, object_name: str) -> QTextEdit:
@@ -28,16 +28,6 @@ def _value_edit(parent: QWidget, object_name: str) -> QTextEdit:
     edit.setTabChangesFocus(True)
     edit.setFixedHeight(VALUE_HEIGHT)
     return edit
-
-
-def value_text(edit: QTextEdit) -> str:
-    """The text a value box holds, exactly as typed.
-
-    toPlainText would turn a no-break space into a space and a line
-    separator into a line break; the raw text keeps both, and only Qt's
-    paragraph break is a line break.
-    """
-    return edit.document().toRawText().replace(PARAGRAPH_SEPARATOR, "\n")
 
 
 def _error_label(parent: QWidget, object_name: str) -> QLabel:
@@ -79,6 +69,7 @@ class CustomFieldRow(QWidget):
         self.key_edit = QLineEdit(key, self)
         self.key_edit.setObjectName("CustomFieldKey")
         self.value_edit = _value_edit(self, "CustomFieldValue")
+        self._value = ExactText(self.value_edit)
         self.remove_button = QPushButton("Remove", self)
         self.remove_button.setObjectName("CustomFieldRemove")
         self.remove_button.setFixedWidth(BUTTON_WIDTH)
@@ -99,10 +90,11 @@ class CustomFieldRow(QWidget):
         _set_error(self.error_label, None)
 
     def show_value(self, text: str):
-        if value_text(self.value_edit) != text:
-            self.value_edit.blockSignals(True)
-            self.value_edit.setPlainText(text)
-            self.value_edit.blockSignals(False)
+        self._value.show(text)
+
+    def value(self) -> str:
+        """The value, exactly as held apart from what the user typed."""
+        return self._value.value()
 
 
 class CustomFieldsList(QWidget):
@@ -262,7 +254,7 @@ class CustomFieldsList(QWidget):
         row = CustomFieldRow(key, self)
         row.key_edit.editingFinished.connect(lambda: self._on_key_edited(row))
         row.value_edit.textChanged.connect(
-            lambda: self.value_changed.emit(row.key, value_text(row.value_edit))
+            lambda: self.value_changed.emit(row.key, row.value())
         )
         row.remove_button.clicked.connect(lambda: self.field_removed.emit(row.key))
         return row

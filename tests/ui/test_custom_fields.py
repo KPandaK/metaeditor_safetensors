@@ -459,7 +459,18 @@ def test_typing_in_a_value_keeps_the_characters_not_touched(ui, tmp_path):
     path = open_file(ui, tmp_path, {**FILE, "my.notes": original})
     assert ("my.notes", original) in ui.custom_fields
 
+    # Two characters: the second shows whether the box keeps its cursor
+    ui.append_to_custom_value("my.notes", "!?")
+    ui.press("Ctrl+S")
+
+    assert read_metadata(path)["my.notes"] == original + "!?"
+
+
+def test_typing_in_a_value_keeps_its_line_endings(ui, tmp_path):
+    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    path = open_file(ui, tmp_path, {**FILE, "my.notes": "line1\r\nline2"})
+
     ui.append_to_custom_value("my.notes", "!")
     ui.press("Ctrl+S")
 
-    assert read_metadata(path)["my.notes"] == original + "!"
+    assert read_metadata(path)["my.notes"] == "line1\r\nline2!"
