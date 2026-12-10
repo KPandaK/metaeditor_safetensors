@@ -246,3 +246,62 @@ def test_moving_a_line_among_equal_lines_keeps_every_other_line_break():
 
     assert result == "\r\n".join(lines[1:]) + "\na"
     assert elapsed < 0.1
+
+
+def test_moving_lines_into_the_middle_keeps_every_other_line_break():
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    lines = [f"{n}: value" for n in range(1000)]
+    moved = lines[2:500] + lines[:2] + lines[500:]
+    value = "\r\n".join(lines)
+    after = "\n".join(moved)
+
+    result = splice(value, Shown(value), after)
+
+    assert Shown(result).text == after
+    bare = result.replace("\r\n", "").count("\n")
+    assert bare <= 2
+
+
+def test_an_edit_in_two_places_keeps_unshown_characters_beside_them():
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    lone = chr(0xD800)
+    value = f"first\r\nmid\r\nkeep{lone}this tail\r\nend"
+    after = "FIRST\nmid\nkeepthis TAIL\nend"
+
+    result = splice(value, Shown(value), after)
+
+    assert result == f"FIRST\r\nmid\r\nkeep{lone}this TAIL\r\nend"
+
+
+def test_moving_a_line_among_a_few_repeated_lines_keeps_their_line_breaks():
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    lines = ["x", "y"] * 6
+    value = "\r\n".join(lines)
+    after = "\n".join(lines[1:] + lines[:1])
+
+    result = splice(value, Shown(value), after)
+
+    assert Shown(result).text == after
+    assert result.replace("\r\n", "").count("\n") <= 1
+
+
+LONE = chr(0xD800)
+
+
+@pytest.mark.parametrize(
+    ("value", "after", "kept"),
+    [
+        # Lines matched where a stretch starts
+        (f"x\r\ny{LONE}\r\ny\r\na\r", "y\nx\ny\na\nq", f"y\nx\r\ny{LONE}\r\na\rq"),
+        # Lines matched where a stretch ends
+        ("y\r\ny\r\na\r", "\ny\na\ny", "\r\ny\r\na\ry"),
+        # A short stretch of repeated lines, matched exactly
+        ("x\na\r\nx\na\r", "a\nx\na\nq", "a\r\nx\na\rq"),
+        # Only a line unique on both sides anchors a match
+        (f"a{LONE}\na\ny", "y\na\na", f"y\na{LONE}\na"),
+        (f"a\ny\ny{LONE}", "y\ny\na", f"y\ny{LONE}\na"),
+    ],
+)
+def test_matched_lines_keep_their_own_characters(value, after, kept):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    assert splice(value, Shown(value), after) == kept
