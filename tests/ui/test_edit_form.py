@@ -1,8 +1,6 @@
 """Editing the form's text boxes, driven through its widgets."""
 
 import pytest
-from PySide6.QtCore import QMimeData
-from PySide6.QtWidgets import QApplication
 
 from ..model_files import read_metadata, write_model_file
 
@@ -65,14 +63,13 @@ def test_typing_a_text_box_back_leaves_no_unsaved_changes(ui, tmp_path, characte
 def test_pasting_formatted_text_holds_only_its_text(ui, tmp_path):
     """verifies: FLOW-EDIT-FORM-R01"""
     path, metadata = open_file(ui, tmp_path, " ")
-    pasted = QMimeData()
-    pasted.setHtml("<table><tr><td>cell</td></tr></table><p><b>bold</b></p>")
-    pasted.setText("cell bold")
-    QApplication.clipboard().setMimeData(pasted)
 
     for name in BOXES:
-        ui.type_into(name, "", replace=False)
-        ui.press_in(name, "Ctrl+V")
+        ui.paste_into(
+            name,
+            "cell bold",
+            "<table><tr><td>cell</td></tr></table><p><b>bold</b></p>",
+        )
     ui.press("Ctrl+S")
 
     saved = read_metadata(path)

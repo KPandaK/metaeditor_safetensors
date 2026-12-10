@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QMimeData, QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence, QTextDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -205,12 +205,27 @@ class UiDriver:
         QTest.qWait(50)
 
     def press_in(self, name: str, shortcut: str):
-        """Press a key or shortcut such as "Backspace" or "Ctrl+V" in the field."""
+        """Press a key or shortcut such as "Backspace" in the field."""
         widget = self.field(name)
         widget.setFocus()
         sequence = QKeySequence(shortcut)[0]  # type: ignore[index]
         QTest.keyClick(widget, sequence.key(), sequence.keyboardModifiers())
         QTest.qWait(50)
+
+    def paste_into(self, name: str, text: str, html: str):
+        """Paste at the end of the field what a browser copies: text and
+        the same as formatted HTML."""
+        copied = QMimeData()
+        copied.setHtml(html)
+        copied.setText(text)
+        clipboard = QApplication.clipboard()
+        clipboard.setMimeData(copied)
+        try:
+            self.type_into(name, "", replace=False)
+            self.press_in(name, "Ctrl+V")
+        finally:
+            # The process crashes on exit while the clipboard holds data
+            clipboard.clear()
 
     def press(self, shortcut: str):
         """Press a shortcut such as "Ctrl+S" in the main window."""
