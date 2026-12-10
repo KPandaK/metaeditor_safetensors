@@ -134,14 +134,7 @@ def _increasing(pairs: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
     tails: List[int] = []  # index in pairs ending the best run of each length
     back = [-1] * len(pairs)
     for n, (old, _) in enumerate(pairs):
-        low, high = 0, len(tails)
-        while low < high:
-            middle = (low + high) // 2
-            if pairs[tails[middle]][0] < old:
-                low = middle + 1
-            else:
-                high = middle
-        size = low
+        size = bisect_left(tails, old, key=lambda t: pairs[t][0])
         back[n] = tails[size - 1] if size else -1
         if size == len(tails):
             tails.append(n)
