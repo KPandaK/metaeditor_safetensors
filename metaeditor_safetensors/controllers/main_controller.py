@@ -1,5 +1,6 @@
 import logging
 import os
+from enum import Enum
 from typing import Callable, List, Optional
 
 from PySide6.QtCore import QObject, Slot
@@ -12,8 +13,9 @@ from ..services.safetensors_service import SafetensorsService, to_string_metadat
 from ..services.theme_service import ThemeService
 from ..services.utility import (
     data_uri_to_pixmap,
-    filepath_to_data_uri,
+    image_to_data_uri,
     non_string_keys,
+    read_image,
 )
 from ..services.widget_binding_service import WidgetBindingService
 from ..views.about_dialog import AboutDialog
@@ -24,6 +26,14 @@ from ..views.thumbnail_dialog import ThumbnailDialog
 logger = logging.getLogger(__name__)
 
 HASH_KEY = "modelspec.hash_sha256"
+
+
+class ThumbnailSizeChoice(Enum):
+    """The answers to the offer made for a thumbnail over the size limit."""
+
+    DOWNSCALE = "downscale"
+    KEEP = "keep"
+    CANCEL = "cancel"
 
 
 class MainController(QObject):
@@ -365,23 +375,51 @@ class MainController(QObject):
 
     @Slot()
     def on_set_thumbnail_requested(self):
+        filepath = self._pick_thumbnail_file()
+        if not filepath:
+            return
+        try:
+            image = read_image(filepath)
+        except ValueError:
+            self._view.set_status_message(
+                "Could not set the thumbnail: the image cannot be read."
+            )
+            return
+        self._model.set_value(
+            "modelspec.thumbnail",
+            image_to_data_uri(image),
+            source=ChangeSource.PROGRAMMATIC,
+        )
+        self._view.set_status_message("Thumbnail set.", 3000)
+
+    def _pick_thumbnail_file(self) -> str:
         filepath, _ = QFileDialog.getOpenFileName(
             self._view,
             "Select Thumbnail Image",
             "",
             "Image Files (*.png *.jpg *.jpeg *.bmp *.gif *.tiff *.tif *.webp *.svg *.ico);;All Files (*)",
         )
-        if filepath:
-            try:
-                self._model.set_value(
-                    "modelspec.thumbnail",
-                    filepath_to_data_uri(filepath),
-                    source=ChangeSource.PROGRAMMATIC,
-                )
+        return filepath
 
-                self._view.set_status_message("Thumbnail set.", 3000)
-            except Exception as e:
-                self._view.set_status_message(f"Error setting thumbnail: {e}")
+    def _ask_thumbnail_size(self, text: str) -> ThumbnailSizeChoice:
+        """Offer to downscale a thumbnail over the size limit, keep it as
+        chosen, or cancel."""
+        box = QMessageBox(self._view)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Large Thumbnail")
+        box.setText(text)
+        downscale = box.addButton("Downscale", QMessageBox.ButtonRole.AcceptRole)
+        keep = box.addButton("Keep as Chosen", QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(downscale)
+        box.setEscapeButton(cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is downscale:
+            return ThumbnailSizeChoice.DOWNSCALE
+        if clicked is keep:
+            return ThumbnailSizeChoice.KEEP
+        return ThumbnailSizeChoice.CANCEL
 
     @Slot()
     def on_clear_thumbnail_requested(self):

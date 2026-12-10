@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from typing import List, Optional
 
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence, QTextDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from metaeditor_safetensors.app import App, build_app
+from metaeditor_safetensors.views.thumbnail_dialog import ThumbnailDialog
 from metaeditor_safetensors.widgets.collapsible_section import CollapsibleSection
 
 # The form's fields, by the name a scenario uses for them.
@@ -43,6 +44,13 @@ ANSWERS = {
     "cancel": QMessageBox.StandardButton.Cancel,
 }
 
+# The size offer's buttons, by the answer a scenario gives.
+SIZE_OFFER_BUTTONS = {
+    "downscale": "Downscale",
+    "keep": "Keep as Chosen",
+    "cancel": "Cancel",
+}
+
 
 class UiDriver:
     def __init__(self, qt_app: QApplication, config_dir: Path, size=(1100, 800)):
@@ -50,6 +58,9 @@ class UiDriver:
         self.view = self.app.view
         self.prompts: List[str] = []
         self._answer = QMessageBox.StandardButton.Cancel
+        self._size_answer = "cancel"
+        # What the thumbnail held when the size offer was shown, if it was.
+        self.thumbnail_when_offered: Optional[str] = None
         # The one place the app asks about unsaved changes.
         self.app.controller._ask_unsaved_changes = self._ask  # type: ignore[method-assign]
         self.view.resize(*size)
@@ -102,6 +113,18 @@ class UiDriver:
     def non_string_notice(self) -> Optional[str]:
         notice = self.view.non_string_notice
         return notice.text() if notice.isVisible() else None
+
+    @property
+    def thumbnail(self) -> Optional[str]:
+        """The thumbnail the metadata holds, as its data URI."""
+        value = self.app.model.get_value("modelspec.thumbnail", None)
+        return None if value is None else str(value)
+
+    @property
+    def thumbnail_shown(self) -> Optional[QSize]:
+        """The size of the image the form shows as the thumbnail, if any."""
+        display = self.view.ui.thumbnail_display
+        return display.pixmap().size() if display.hasPixmap() else None
 
     def field(self, name: str):
         return getattr(self.view.ui, FIELDS[name])
@@ -186,6 +209,45 @@ class UiDriver:
         QTest.mouseClick(self.view.set_hash_button, Qt.MouseButton.LeftButton)
         self.wait_until_idle()
 
+    def set_thumbnail(self, path: Optional[Path]):
+        """Choose Set beside the thumbnail and pick the file at path; None
+        cancels the file dialog. A size offer gets the answer given to
+        answer_size_offers."""
+        self.app.controller._pick_thumbnail_file = (  # type: ignore[method-assign]
+            lambda: str(path) if path else ""
+        )
+        watcher = self._while_modal(self._answer_size_offer)
+        QTest.mouseClick(self.view.ui.set_thumbnail_btn, Qt.MouseButton.LeftButton)
+        watcher.stop()
+        self.wait_until_idle()
+
+    def answer_size_offers(self, answer: str):
+        """Answer every later thumbnail size offer with downscale, keep or cancel."""
+        self._size_answer = answer
+
+    def view_thumbnail(self) -> Optional[QSize]:
+        """Choose View beside the thumbnail. Returns the size the image is
+        shown at in its own window, which is then closed, or None if no
+        window opened."""
+        shown: List[QSize] = []
+
+        def look(widget) -> bool:
+            if not isinstance(widget, ThumbnailDialog):
+                return False
+            shown.append(widget.image.pixmap().size())
+            widget.close()
+            return True
+
+        watcher = self._while_modal(look)
+        QTest.mouseClick(self.view.ui.view_thumbnail_btn, Qt.MouseButton.LeftButton)
+        watcher.stop()
+        self.wait_until_idle()
+        return shown[0] if shown else None
+
+    def clear_thumbnail(self):
+        QTest.mouseClick(self.view.ui.clear_thumbnail_btn, Qt.MouseButton.LeftButton)
+        self.wait_until_idle()
+
     def use_theme(self, theme_id: str):
         """Switch the app's theme, as choosing it in Settings does."""
         assert self.app.theme_service.apply_theme(theme_id)
@@ -262,6 +324,30 @@ class UiDriver:
         self.view.close()
         self.app.shutdown()
 
+    def _answer_size_offer(self, widget) -> bool:
+        if not (isinstance(widget, QMessageBox) and widget.isVisible()):
+            return False
+        self.prompts.append("thumbnail size: " + widget.text())
+        self.thumbnail_when_offered = self.thumbnail
+        label = SIZE_OFFER_BUTTONS[self._size_answer]
+        button = next(b for b in widget.buttons() if _label_of(b) == label)
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        return True
+
+    def _while_modal(self, handle) -> QTimer:
+        """Hand each modal window that opens to handle until it says it
+        dealt with one; a modal window blocks the caller until it closes."""
+        timer = QTimer()
+
+        def check():
+            widget = QApplication.activeModalWidget()
+            if widget is not None and handle(widget):
+                timer.stop()
+
+        timer.timeout.connect(check)
+        timer.start(20)
+        return timer
+
     def _ask(self) -> QMessageBox.StandardButton:
         self.prompts.append("unsaved changes")
         return self._answer
@@ -269,3 +355,7 @@ class UiDriver:
 
 def _label(action: QAction) -> str:
     return action.text().replace("&", "")
+
+
+def _label_of(button) -> str:
+    return str(button.text()).replace("&", "")

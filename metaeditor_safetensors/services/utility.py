@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QBuffer, QIODevice
-from PySide6.QtGui import QImageWriter, QPixmap
+from PySide6.QtGui import QImage, QImageWriter, QPixmap
 
 
 class ModelType(Enum):
@@ -59,36 +59,30 @@ def get_package_root(package_name: str = "metaeditor_safetensors") -> Path:
         return project_root / package_name
 
 
+def read_image(filepath: str) -> QImage:
+    """The image in a file, as Qt reads it; ValueError if it cannot be read."""
+    image = QImage(filepath)
+    if image.isNull():
+        raise ValueError(f"Unsupported or corrupted image file: {filepath}")
+    return image
+
+
+def image_to_data_uri(image: QImage) -> str:
+    """The image as a WebP data URI, the form the thumbnail is held in."""
+    buffer = QBuffer()
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    writer = QImageWriter(buffer, b"webp")
+    writer.setQuality(100)
+    writer.setCompression(100)
+    if not writer.write(image):
+        raise ValueError(f"Failed to write WebP: {writer.errorString()}")
+    encoded = base64.b64encode(buffer.data().data()).decode("utf-8")
+    buffer.close()
+    return f"data:image/webp;base64,{encoded}"
+
+
 def filepath_to_data_uri(filepath: str) -> str:
-    try:
-        # Load the image
-        pixmap = QPixmap(filepath)
-        if pixmap.isNull():
-            raise ValueError(f"Unsupported or corrupted image file: {filepath}")
-
-        image = pixmap.toImage()
-
-        # Prepare buffer
-        buffer = QBuffer()
-        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-
-        # Configure WEBP writer
-        writer = QImageWriter(buffer, b"webp")
-        writer.setQuality(100)
-        writer.setCompression(100)
-
-        if not writer.write(image):
-            raise ValueError(f"Failed to write WebP: {writer.errorString()}")
-
-        # Encode as base64
-        webp_bytes = buffer.data().data()
-        encoded_string = base64.b64encode(webp_bytes).decode("utf-8")
-        buffer.close()
-
-        return f"data:image/webp;base64,{encoded_string}"
-
-    except Exception as e:
-        raise ValueError(f"Failed to convert image to WebP: {e}")
+    return image_to_data_uri(read_image(filepath))
 
 
 def data_uri_to_pixmap(data_uri: str) -> QPixmap | None:
