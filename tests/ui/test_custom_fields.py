@@ -455,7 +455,7 @@ def test_a_refused_typed_key_stops_save_open_and_close(ui, tmp_path):
 
 def test_typing_in_a_value_keeps_the_characters_not_touched(ui, tmp_path):
     """verifies: FLOW-CUSTOM-FIELDS-R03"""
-    original = "no break line\tend"
+    original = "no\u00a0break\u2028line\tend"
     path = open_file(ui, tmp_path, {**FILE, "my.notes": original})
     assert ("my.notes", original) in ui.custom_fields
 

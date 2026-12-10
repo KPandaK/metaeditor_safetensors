@@ -23,13 +23,18 @@ from PySide6.QtWidgets import QPlainTextEdit, QTextEdit
 
 TextBox = Union[QTextEdit, QPlainTextEdit]
 
-PARAGRAPH_SEPARATOR = " "
+PARAGRAPH_SEPARATOR = "\u2029"
 
-_BREAKS = frozenset("\r ﷐﷑")
+_BREAKS = frozenset("\r\u2029\ufdd0\ufdd1")
 # What a text box shows other than as it is; a lone "\n" shows as itself
-_SPECIAL = re.compile(r"\r\n|[\r ﷐﷑]|[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]")
+_SPECIAL = re.compile(
+    r"\r\n|[\r\u2029\ufdd0\ufdd1]|[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]"
+)
 # A line break, or the text between two
 _TOKEN = re.compile(r"\n|[^\n]+")
+# The most old tokens times new tokens an edit is matched over; matching
+# grows much faster than that product, and runs on each keystroke
+MATCH_LIMIT = 10_000
 
 
 def value_text(edit: TextBox) -> str:
@@ -42,8 +47,8 @@ def value_text(edit: TextBox) -> str:
 
 
 class Shown:
-    """What a text box shows for a value, and where in the value each
-    shown character comes from.
+    """What a text box shows for a value (what value_text reads after
+    setPlainText), and where in the value each shown character comes from.
 
     The map is kept as anchors where the two drift apart, so a long value
     with few special characters costs little.
@@ -88,11 +93,6 @@ class Shown:
             return self.value_length
         anchor = bisect_right(self._shown_at, index) - 1
         return self._value_at[anchor] + index - self._shown_at[anchor]
-
-
-def shown(value: str) -> Shown:
-    """What value_text reads from a box after setPlainText(value)."""
-    return Shown(value)
 
 
 def _common_prefix(a: str, b: str, limit: int) -> int:
@@ -165,16 +165,21 @@ def splice(value: str, before: Shown, after: str) -> str:
     new_tokens, new_starts = _tokens(new_middle)
 
     pieces = [(True, value[: before.origin(start)])]
-    matcher = SequenceMatcher(None, old_tokens, new_tokens, autojunk=False)
-    for tag, old_from, old_to, new_from, new_to in matcher.get_opcodes():
-        if tag == "equal":
-            first = before.origin(start + old_starts[old_from])
-            last = before.origin(start + old_starts[old_to])
-            pieces.append((True, value[first:last]))
-        else:
-            pieces.append(
-                (False, new_middle[new_starts[new_from] : new_starts[new_to]])
-            )
+    if len(old_tokens) * len(new_tokens) > MATCH_LIMIT:
+        # Too many lines to match while the user types: the whole changed
+        # part is new, and the common start and end are still kept exactly
+        pieces.append((False, new_middle))
+    else:
+        matcher = SequenceMatcher(None, old_tokens, new_tokens, autojunk=False)
+        for tag, old_from, old_to, new_from, new_to in matcher.get_opcodes():
+            if tag == "equal":
+                first = before.origin(start + old_starts[old_from])
+                last = before.origin(start + old_starts[old_to])
+                pieces.append((True, value[first:last]))
+            else:
+                pieces.append(
+                    (False, new_middle[new_starts[new_from] : new_starts[new_to]])
+                )
     pieces.append((True, value[before.origin(len(old) - end) :]))
     return _join(pieces)
 
@@ -189,14 +194,14 @@ class ExactText:
     def __init__(self, edit: TextBox):
         self._edit = edit
         self._value = ""
-        self._shown = shown("")
+        self._shown = Shown("")
 
     def show(self, value: str):
         """Hold value, and show it unless the box shows it already, so the
         cursor stays where it is while the user types."""
         if value != self._value:
             self._value = value
-            self._shown = shown(value)
+            self._shown = Shown(value)
         if value_text(self._edit) != self._shown.text:
             blocker = QSignalBlocker(self._edit)
             self._edit.setPlainText(self._shown.text)
@@ -207,5 +212,5 @@ class ExactText:
         typed = value_text(self._edit)
         if typed != self._shown.text:
             self._value = splice(self._value, self._shown, typed)
-            self._shown = shown(self._value)
+            self._shown = Shown(self._value)
         return self._value
