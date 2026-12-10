@@ -39,8 +39,18 @@ def nothing_left_running():
     one test leaves behind runs on into the next, where a crash points at
     the wrong test."""
     yield
+    from PySide6.QtCore import QThread
     from PySide6.QtWidgets import QApplication
 
+    app = QApplication.instance()
+    # The app's workers run on QThreads, which threading cannot list
+    qthreads = [
+        type(thread).__name__
+        for thread in gc.get_objects()
+        if isinstance(thread, QThread)
+        and thread.isRunning()
+        and not (app and thread is app.thread())
+    ]
     threads = [
         thread.name
         for thread in threading.enumerate()
@@ -48,11 +58,11 @@ def nothing_left_running():
         # The theme service's listener for the system theme never stops
         and not thread.name.endswith("(listener)")
     ]
-    app = QApplication.instance()
     windows = [
         type(widget).__name__
         for widget in (app.topLevelWidgets() if app else [])
         if widget.isVisible()
     ]
+    assert not qthreads, f"QThreads still running: {qthreads}"
     assert not threads, f"threads still running: {threads}"
     assert not windows, f"windows still open: {windows}"
