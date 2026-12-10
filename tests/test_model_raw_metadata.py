@@ -112,9 +112,15 @@ def test_reordering_or_reformatting_is_no_change():
 
 def test_characters_an_editor_would_change_are_shown_escaped():
     """verifies: FLOW-RAW-METADATA-R01"""
-    shown = {"nbsp": "a\u00a0b", "line\u2028key": "c\u2028d\u2029e"}
+    shown = {
+        "nbsp": "a\u00a0b",
+        "line\u2028key": "c\u2028d\u2029e",
+        "frame": "\ufdd0f\ufdd1",
+        "surrogates": "\ud800 \udfff",
+    }
     text = to_text(shown)
-    assert not {"\u00a0", "\u2028", "\u2029"} & set(text)
-    for code in ("00a0", "2028", "2029"):
+    codes = ("00a0", "2028", "2029", "fdd0", "fdd1", "d800", "dfff")
+    assert not {chr(int(code, 16)) for code in codes} & set(text)
+    for code in codes:
         assert "\\u" + code in text
     assert read_text(text, shown.keys()) == shown

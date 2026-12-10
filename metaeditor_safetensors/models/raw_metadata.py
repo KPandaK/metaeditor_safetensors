@@ -33,17 +33,20 @@ def shown_values(metadata: Dict[str, Any]) -> Dict[str, str]:
     return {key: metadata_value_as_string(value) for key, value in metadata.items()}
 
 
-# Characters a text editor would change as it shows them (no-break space to
-# space, line and paragraph separators to line breaks), so the text holds
-# them escaped. They only ever occur inside JSON strings.
-_ESCAPED = {"\u00a0": "\\u00a0", "\u2028": "\\u2028", "\u2029": "\\u2029"}
+# Characters the view's editor would change or lose as it holds them, so
+# the text holds them escaped: Qt's paragraph separator and frame marks
+# (U+2029, U+FDD0, U+FDD1) read back as line breaks, and a lone surrogate
+# is dropped. A no-break space and a line separator read back intact but
+# would look like a space and a line break. JSON escapes the control
+# characters itself. They only ever occur inside JSON strings.
+_ESCAPED = {
+    code: f"\\u{code:04x}"
+    for code in (0x00A0, 0x2028, 0x2029, 0xFDD0, 0xFDD1, *range(0xD800, 0xE000))
+}
 
 
 def to_text(shown: Dict[str, str]) -> str:
-    text = json.dumps(shown, indent=2, ensure_ascii=False)
-    for char, escape in _ESCAPED.items():
-        text = text.replace(char, escape)
-    return text
+    return json.dumps(shown, indent=2, ensure_ascii=False).translate(_ESCAPED)
 
 
 class _Pairs(list):
