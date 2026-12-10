@@ -74,6 +74,8 @@ class MainController(QObject):
 
         # The thumbnail work running on its own thread, if any
         self._thumbnail_worker: Optional[ThumbnailWorker] = None
+        # Abandoned thumbnail work, kept until its thread is done
+        self._abandoned_thumbnail_workers: List[ThumbnailWorker] = []
         self._on_thumbnail_work_done: Callable[[Any], None] = lambda result: None
 
         # What to do once a save the user chose in the unsaved-changes prompt ends
@@ -161,7 +163,7 @@ class MainController(QObject):
 
     def _load_file(self, filepath: str):
         self._cancel_hash_check()
-        self._stop_thumbnail_work()
+        self._abandon_thumbnail_work()
         self._computed_hash = None
         self._current_file = filepath
         try:
@@ -444,6 +446,7 @@ class MainController(QObject):
         # Slots of this object, so they run on its thread, not the worker's
         worker.finished.connect(self._on_thumbnail_work_finished)
         worker.error.connect(self._on_thumbnail_work_failed)
+        worker.done.connect(self._on_thumbnail_worker_done)
         worker.start()
 
     @Slot(object)
@@ -467,10 +470,27 @@ class MainController(QObject):
         self._thumbnail_worker = None
         return True
 
-    def _stop_thumbnail_work(self):
+    @Slot()
+    def _on_thumbnail_worker_done(self):
+        worker = self.sender()
+        if worker in self._abandoned_thumbnail_workers:
+            worker.stop()
+            self._abandoned_thumbnail_workers.remove(worker)
+
+    def _abandon_thumbnail_work(self):
+        """Drop the running thumbnail work's report without waiting for it,
+        so the window stays responsive."""
         if self._thumbnail_worker is not None:
-            self._thumbnail_worker.stop()
+            self._thumbnail_worker.abandon()
+            self._abandoned_thumbnail_workers.append(self._thumbnail_worker)
             self._thumbnail_worker = None
+
+    def _stop_thumbnail_work(self):
+        """Stop all thumbnail work and wait for it: only when closing."""
+        self._abandon_thumbnail_work()
+        for worker in self._abandoned_thumbnail_workers:
+            worker.stop()
+        self._abandoned_thumbnail_workers.clear()
 
     def _pick_thumbnail_file(self) -> str:
         filepath, _ = QFileDialog.getOpenFileName(

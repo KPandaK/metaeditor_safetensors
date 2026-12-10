@@ -27,11 +27,16 @@ class ThumbnailWorker(QObject):
         self.done.connect(self._thread.quit)
         self._thread.start()
 
-    def stop(self) -> None:
-        """Stop the work at its next step and wait for its thread to end.
-        Called after the worker reported, it only waits; a worker stopped
-        before then reports nothing."""
+    def abandon(self) -> None:
+        """Ask the work to stop at its next step, without waiting. An
+        abandoned worker reports nothing but done; keep it until then."""
         self._cancelled = True
+
+    def stop(self) -> None:
+        """Abandon the work and wait for its thread to end. Called once the
+        worker is done, the wait is brief; before then, it lasts as long as
+        the step running, so only closing the product does that."""
+        self.abandon()
         if self._thread is not None:
             self._thread.quit()
             self._thread.wait()

@@ -7,6 +7,7 @@ would, against model files written by the official safetensors library.
 """
 
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -456,26 +457,31 @@ def test_a_thumbnail_prepared_while_a_save_runs_is_not_set(app, mocker):
     assert "a save started" in app._view.statusBar().currentMessage()
 
 
-def test_opening_another_file_drops_the_thumbnail_being_prepared(
-    app, qtbot, make_file, tmp_path
+def test_opening_another_file_drops_the_thumbnail_being_prepared_at_once(
+    app, qtbot, make_file
 ):
+    """verifies: PRD-METAEDITOR-R11"""
     first = make_file("first.safetensors", {"modelspec.title": "First"})
     second = make_file("second.safetensors", {"modelspec.title": "Second"})
     open_and_check(app, qtbot, first)
     started = threading.Event()
     release = threading.Event()
 
-    def slow_work(is_cancelled):
+    def slow_prepare(is_cancelled):
         started.set()
-        release.wait(5)
+        release.wait(10)
         return "data:image/webp;base64,AAAA"
 
-    app._run_thumbnail_work(slow_work, app._hold_thumbnail)
+    app._run_thumbnail_work(slow_prepare, app._hold_thumbnail)
     assert started.wait(5)
-    release.set()
-    open_and_check(app, qtbot, second)
-    qtbot.wait(100)
 
+    began = time.monotonic()
+    open_and_check(app, qtbot, second)
+    took = time.monotonic() - began
+    release.set()
+    qtbot.waitUntil(lambda: not app._abandoned_thumbnail_workers, timeout=5000)
+
+    assert took < 2, "opening waited for the thumbnail being prepared"
     assert app._thumbnail_worker is None
     assert app._model.get_value("modelspec.thumbnail", None) is None
     assert not app._model.is_dirty()
