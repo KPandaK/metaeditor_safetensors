@@ -15,6 +15,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialogButtonBox,
     QMenu,
     QMessageBox,
     QPlainTextEdit,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from metaeditor_safetensors.app import App, build_app
+from metaeditor_safetensors.views.settings_dialog import SettingsDialog
 from metaeditor_safetensors.views.thumbnail_dialog import ThumbnailDialog
 from metaeditor_safetensors.widgets.collapsible_section import CollapsibleSection
 
@@ -218,8 +220,8 @@ class UiDriver:
         )
         watcher = self._while_modal(self._answer_size_offer)
         QTest.mouseClick(self.view.ui.set_thumbnail_btn, Qt.MouseButton.LeftButton)
+        self.wait_until_idle(timeout_ms=30000)
         watcher.stop()
-        self.wait_until_idle()
 
     def answer_size_offers(self, answer: str):
         """Answer every later thumbnail size offer with downscale, keep or cancel."""
@@ -248,6 +250,54 @@ class UiDriver:
         QTest.mouseClick(self.view.ui.clear_thumbnail_btn, Qt.MouseButton.LeftButton)
         self.wait_until_idle()
 
+    @property
+    def thumbnail_size_limit_setting(self) -> float:
+        """The thumbnail size limit Settings shows, in MB."""
+        shown: List[float] = []
+
+        def look(widget) -> bool:
+            if not isinstance(widget, SettingsDialog):
+                return False
+            shown.append(widget.thumbnail_size_limit_spin.value())
+            widget.reject()
+            return True
+
+        self._in_settings(look)
+        return shown[0]
+
+    def set_thumbnail_size_limit(self, text: str, confirm: bool = True):
+        """Type the thumbnail size limit into Settings, such as "0.5", and
+        press OK, or Cancel when confirm is unset."""
+
+        def enter(widget) -> bool:
+            if not isinstance(widget, SettingsDialog):
+                return False
+            spin = widget.thumbnail_size_limit_spin
+            tabs = widget.tab_widget
+            tabs.setCurrentIndex(
+                next(
+                    i for i in range(tabs.count()) if tabs.widget(i).isAncestorOf(spin)
+                )
+            )
+            spin.setFocus()
+            spin.selectAll()
+            QTest.keyClicks(spin, text)
+            box = widget.button_box
+            button = box.button(
+                QDialogButtonBox.StandardButton.Ok
+                if confirm
+                else QDialogButtonBox.StandardButton.Cancel
+            )
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            return True
+
+        self._in_settings(enter)
+
+    def _in_settings(self, handle):
+        watcher = self._while_modal(handle)
+        self.menu("File/Settings...")
+        watcher.stop()
+
     def use_theme(self, theme_id: str):
         """Switch the app's theme, as choosing it in Settings does."""
         assert self.app.theme_service.apply_theme(theme_id)
@@ -269,7 +319,9 @@ class UiDriver:
 
         def busy():
             return (
-                controller._hash_running or controller._safetensor_service.is_saving()
+                controller._hash_running
+                or controller._safetensor_service.is_saving()
+                or controller._thumbnail_worker is not None
             )
 
         waited = 0

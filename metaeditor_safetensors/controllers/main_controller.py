@@ -1,9 +1,10 @@
 import logging
 import os
 from enum import Enum
-from typing import Callable, List, Optional
+from typing import Any, Callable, List, Optional, Tuple
 
 from PySide6.QtCore import QObject, Slot
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 from ..models.metadata import ChangeSource, Metadata
@@ -11,11 +12,13 @@ from ..services.config_service import ConfigService
 from ..services.modelspec_service import ModelSpecService
 from ..services.safetensors_service import SafetensorsService, to_string_metadata
 from ..services.theme_service import ThemeService
+from ..services.thumbnail_worker import ThumbnailWorker
 from ..services.utility import (
     data_uri_to_pixmap,
-    image_to_data_uri,
+    downscale_to_limit,
+    megabytes_apart,
     non_string_keys,
-    read_image,
+    prepare_thumbnail,
 )
 from ..services.widget_binding_service import WidgetBindingService
 from ..views.about_dialog import AboutDialog
@@ -68,6 +71,10 @@ class MainController(QObject):
 
         # Whether a save has started and not yet reported success or failure
         self._saving = False
+
+        # The thumbnail work running on its own thread, if any
+        self._thumbnail_worker: Optional[ThumbnailWorker] = None
+        self._on_thumbnail_work_done: Callable[[Any], None] = lambda result: None
 
         # What to do once a save the user chose in the unsaved-changes prompt ends
         self._after_save = None
@@ -154,6 +161,7 @@ class MainController(QObject):
 
     def _load_file(self, filepath: str):
         self._cancel_hash_check()
+        self._stop_thumbnail_work()
         self._computed_hash = None
         self._current_file = filepath
         try:
@@ -375,22 +383,94 @@ class MainController(QObject):
 
     @Slot()
     def on_set_thumbnail_requested(self):
+        if self._thumbnail_worker is not None:
+            return
         filepath = self._pick_thumbnail_file()
         if not filepath:
             return
-        try:
-            image = read_image(filepath)
-        except ValueError:
+        # Read at each pick, so a limit changed in Settings applies next time
+        limit = self._config_service.get_thumbnail_size_limit()
+        self._view.set_status_message("Preparing the thumbnail...")
+        self._run_thumbnail_work(
+            lambda is_cancelled: prepare_thumbnail(filepath),
+            lambda prepared: self._on_thumbnail_prepared(prepared, limit),
+        )
+
+    def _on_thumbnail_prepared(self, prepared: Tuple[QImage, str], limit: int):
+        image, data_uri = prepared
+        stored_size = len(data_uri)
+        if stored_size <= limit:
+            self._hold_thumbnail(data_uri)
+            return
+        choice = self._ask_thumbnail_size(
+            "This image would add {} to the model file's metadata, above the "
+            "thumbnail size limit of {}.".format(*megabytes_apart(stored_size, limit))
+        )
+        if choice == ThumbnailSizeChoice.KEEP:
+            self._hold_thumbnail(data_uri)
+        elif choice == ThumbnailSizeChoice.DOWNSCALE:
+            self._view.set_status_message("Downscaling the thumbnail...")
+            self._run_thumbnail_work(
+                lambda is_cancelled: downscale_to_limit(
+                    image, stored_size, limit, is_cancelled
+                ),
+                self._hold_thumbnail,
+            )
+        else:
+            self._view.set_status_message("Thumbnail unchanged.", 3000)
+
+    def _hold_thumbnail(self, data_uri: str):
+        if self._safetensor_service.is_saving():
             self._view.set_status_message(
-                "Could not set the thumbnail: the image cannot be read."
+                "Thumbnail not set: a save started while it was being prepared."
             )
             return
         self._model.set_value(
-            "modelspec.thumbnail",
-            image_to_data_uri(image),
-            source=ChangeSource.PROGRAMMATIC,
+            "modelspec.thumbnail", data_uri, source=ChangeSource.PROGRAMMATIC
         )
         self._view.set_status_message("Thumbnail set.", 3000)
+
+    def _run_thumbnail_work(
+        self,
+        work: Callable[[Callable[[], bool]], Any],
+        on_finished: Callable[[Any], None],
+    ):
+        """Run work on a worker thread, then on_finished with its result on
+        this one. Work stopped by opening another file or closing reports
+        nothing."""
+        worker = ThumbnailWorker(work)
+        self._thumbnail_worker = worker
+        self._on_thumbnail_work_done = on_finished
+        # Slots of this object, so they run on its thread, not the worker's
+        worker.finished.connect(self._on_thumbnail_work_finished)
+        worker.error.connect(self._on_thumbnail_work_failed)
+        worker.start()
+
+    @Slot(object)
+    def _on_thumbnail_work_finished(self, result: Any):
+        if self._end_thumbnail_work(self.sender()):
+            self._on_thumbnail_work_done(result)
+
+    @Slot(str)
+    def _on_thumbnail_work_failed(self, message: str):
+        if self._end_thumbnail_work(self.sender()):
+            logger.warning(f"Could not set the thumbnail: {message}")
+            self._view.set_status_message(
+                "Could not set the thumbnail: the image cannot be read."
+            )
+
+    def _end_thumbnail_work(self, worker: Any) -> bool:
+        """Whether worker's report is still wanted; ends its thread if so."""
+        if worker is None or worker is not self._thumbnail_worker:
+            return False
+        self._thumbnail_worker.stop()
+        self._thumbnail_worker = None
+        return True
+
+    def _stop_thumbnail_work(self):
+        if self._thumbnail_worker is not None:
+            self._thumbnail_worker.stop()
+            self._thumbnail_worker = None
 
     def _pick_thumbnail_file(self) -> str:
         filepath, _ = QFileDialog.getOpenFileName(
@@ -587,6 +667,7 @@ class MainController(QObject):
             self._start_hash_check(announce=False)
 
     def shutdown(self):
+        self._stop_thumbnail_work()
         self._safetensor_service.shutdown()
         self._config_service.remove_recent_files_observer(self._on_recent_files_changed)
         self._theme_service.remove_theme_changed_observer(self._on_theme_changed)

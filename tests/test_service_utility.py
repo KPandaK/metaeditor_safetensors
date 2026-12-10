@@ -4,17 +4,22 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPainter, QPixmap
 
 from metaeditor_safetensors.services.utility import (
+    Cancelled,
     data_uri_to_pixmap,
+    downscale_to_limit,
     filepath_to_data_uri,
     get_package_root,
     get_project_root,
     image_to_data_uri,
+    megabytes_apart,
     pixmap_to_data_uri,
+    scaled_to_longer_side,
 )
 
 
@@ -544,3 +549,46 @@ class TestImageUtilities:
             image_to_data_uri(image)
 
         assert "Failed to write WebP" in str(exc_info.value)
+
+
+class TestThumbnailSize:
+    def test_sizes_read_differently_from_the_limit(self):
+        """verifies: FLOW-SET-THUMBNAIL-R14"""
+        assert megabytes_apart(38_200_000, 2_000_000) == ("38.2 MB", "2.0 MB")
+        assert megabytes_apart(2_040_000, 2_000_000) == ("2.04 MB", "2.00 MB")
+        assert megabytes_apart(2_000_001, 2_000_000) == ("2.000001 MB", "2.000000 MB")
+
+    @staticmethod
+    def noise(width, height):
+        pixels = np.random.default_rng(3).integers(0, 256, (height, width, 4), np.uint8)
+        return QImage(
+            pixels.tobytes(), width, height, width * 4, QImage.Format.Format_RGB32
+        ).copy()
+
+    @pytest.mark.parametrize("width,height", [(300, 200), (120, 360), (4000, 6)])
+    def test_downscale_fits_and_is_at_most_a_tenth_too_small(self, qapp, width, height):
+        """verifies: FLOW-SET-THUMBNAIL-R15"""
+        image = self.noise(width, height)
+        limit = 40_000
+        size = len(image_to_data_uri(image))
+        assert size > limit
+
+        held = data_uri_to_pixmap(downscale_to_limit(image, size, limit))
+
+        assert held is not None
+        assert len(downscale_to_limit(image, size, limit)) <= limit
+        # Proportions kept to the nearest whole pixel, no side under 1
+        factor = max(held.width(), held.height()) / max(width, height)
+        assert abs(held.width() - width * factor) <= 1
+        assert abs(held.height() - height * factor) <= 1
+        assert min(held.width(), held.height()) >= 1
+        # The next size a tenth larger would not fit
+        bigger = min(
+            max(width, height), int(max(held.width(), held.height()) / 0.9) + 1
+        )
+        assert len(image_to_data_uri(scaled_to_longer_side(image, bigger))) > limit
+
+    def test_downscale_stops_when_cancelled(self, qapp):
+        image = self.noise(200, 200)
+        with pytest.raises(Cancelled):
+            downscale_to_limit(image, 200_000, 10_000, is_cancelled=lambda: True)
