@@ -72,6 +72,7 @@ None.
 
 ## Changes
 
+- 2026-12-10: the owner overruled the thumbnail limit of 256 pixels: `FLOW-SET-THUMBNAIL` now limits the thumbnail's stored size, 2 MB by default and set in Settings. No requirement here changed.
 - 2026-12-08: planning pass writing the flow briefs, now listed under Flows. Closes the thumbnail question on the owner's decision: above a size limit the product warns and offers to downscale, and never resizes without asking; `FLOW-SET-THUMBNAIL` sets the limit at 256 pixels on the longer side, after ModelSpec 1.0.1's recommendation. No requirement changed.
 - 2026-12-07: planning pass on the owner's decisions. Model type is shown, never stored (added R14). A value that is not a string is kept as its JSON text and the user is told (retired R05, added R12 and R13). Compliance follows ModelSpec 1.0.1, and the version field is written only when the user sets it (added R15 and R16). Closes the two open questions on model type and ModelSpec version.
 - 2026-12-07: created from the owner's answers and a survey of the existing app.
