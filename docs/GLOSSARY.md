@@ -30,6 +30,8 @@ Topic headings, then one line per term: `- **Term**: definition.` Keep a definit
 - **Recent files**: the model files the user opened or saved most recently, which File > Open Recent lists to open again.
 - **Hash check**: the product's background computation of the hash of the open file's tensor data, to compare with the stored hash.
 - **Apply**: to put the edits made in the raw metadata view into the metadata the product holds.
+- **Settings**: the product's preferences, set in its Settings dialog and kept between runs.
+- **Thumbnail size limit**: the largest stored size a thumbnail the user picks may have before the product offers to downscale it; the stored size is that of the WebP data URI the thumbnail field holds.
 - **Unsaved changes**: the difference between the metadata the product holds and the file as it was last opened or saved; there are none once they match again. *Not:* dirty.
 
 ## Distribution
