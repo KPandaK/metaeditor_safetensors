@@ -1,8 +1,10 @@
 import logging
 import os
-from typing import Callable, List, Optional
+from enum import Enum
+from typing import Any, Callable, List, Optional, Tuple
 
 from PySide6.QtCore import QObject, Slot
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 from ..models.custom_fields import check_key, custom_fields
@@ -11,11 +13,14 @@ from ..services.config_service import ConfigService
 from ..services.modelspec_service import ModelSpecService
 from ..services.safetensors_service import SafetensorsService, to_string_metadata
 from ..services.theme_service import ThemeService
+from ..services.thumbnail_worker import ThumbnailWorker
 from ..services.utility import (
     data_uri_to_pixmap,
-    filepath_to_data_uri,
+    downscale_to_limit,
+    megabytes_apart,
     metadata_value_as_string,
     non_string_keys,
+    prepare_thumbnail,
 )
 from ..services.widget_binding_service import WidgetBindingService
 from ..views.about_dialog import AboutDialog
@@ -26,6 +31,18 @@ from ..views.thumbnail_dialog import ThumbnailDialog
 logger = logging.getLogger(__name__)
 
 HASH_KEY = "modelspec.hash_sha256"
+
+
+def _ignore_result(result: Any) -> None:
+    pass
+
+
+class ThumbnailSizeChoice(Enum):
+    """The answers to the offer made for a thumbnail over the size limit."""
+
+    DOWNSCALE = "downscale"
+    KEEP = "keep"
+    CANCEL = "cancel"
 
 
 class MainController(QObject):
@@ -60,6 +77,14 @@ class MainController(QObject):
 
         # Whether a save has started and not yet reported success or failure
         self._saving = False
+
+        # The thumbnail work running on its own thread, if any
+        self._thumbnail_worker: Optional[ThumbnailWorker] = None
+        # Saves started so far, so thumbnail work can tell one started meanwhile
+        self._saves_started = 0
+        # Abandoned thumbnail work, kept until its thread is done
+        self._abandoned_thumbnail_workers: List[ThumbnailWorker] = []
+        self._on_thumbnail_work_done: Callable[[Any], None] = _ignore_result
 
         # What to do once a save the user chose in the unsaved-changes prompt ends
         self._after_save = None
@@ -152,6 +177,7 @@ class MainController(QObject):
 
     def _load_file(self, filepath: str):
         self._cancel_hash_check()
+        self._abandon_thumbnail_work()
         self._computed_hash = None
         self._current_file = filepath
         try:
@@ -466,23 +492,167 @@ class MainController(QObject):
 
     @Slot()
     def on_set_thumbnail_requested(self):
+        if self._thumbnail_worker is not None:
+            return
+        filepath = self._pick_thumbnail_file()
+        if not filepath:
+            return
+        # Read at each pick, so a limit changed in Settings applies next time
+        limit = self._config_service.get_thumbnail_size_limit()
+        saves_at_pick = self._saves_started
+        self._view.set_status_message("Preparing the thumbnail...")
+        self._run_thumbnail_work(
+            lambda is_cancelled: prepare_thumbnail(filepath),
+            lambda prepared: self._on_thumbnail_prepared(
+                prepared, limit, saves_at_pick
+            ),
+        )
+
+    def _on_thumbnail_prepared(
+        self, prepared: Tuple[QImage, str], limit: int, saves_at_pick: int
+    ):
+        if self._dropped_for_save(saves_at_pick):
+            return
+        image, data_uri = prepared
+        stored_size = len(data_uri)
+        if stored_size <= limit:
+            self._hold_thumbnail(data_uri, saves_at_pick)
+            return
+        choice = self._ask_thumbnail_size(
+            "This image would add {} to the model file's metadata, above the "
+            "thumbnail size limit of {}.".format(*megabytes_apart(stored_size, limit))
+        )
+        if choice == ThumbnailSizeChoice.KEEP:
+            self._hold_thumbnail(data_uri, saves_at_pick)
+        elif choice == ThumbnailSizeChoice.DOWNSCALE:
+            self._view.set_status_message("Downscaling the thumbnail...")
+            self._run_thumbnail_work(
+                lambda is_cancelled: downscale_to_limit(
+                    image, stored_size, limit, is_cancelled
+                ),
+                lambda downscaled: self._hold_thumbnail(downscaled, saves_at_pick),
+            )
+        else:
+            self._view.set_status_message("Thumbnail unchanged.", 3000)
+
+    def _hold_thumbnail(self, data_uri: str, saves_at_pick: int):
+        if self._dropped_for_save(saves_at_pick):
+            return
+        self._model.set_value(
+            "modelspec.thumbnail", data_uri, source=ChangeSource.PROGRAMMATIC
+        )
+        self._view.set_status_message("Thumbnail set.", 3000)
+
+    def _dropped_for_save(self, saves_at_pick: int) -> bool:
+        """Whether a save ran at any time since the image was picked, in which
+        case the image is not held (FLOW-SET-THUMBNAIL-R17)."""
+        if (
+            self._saves_started == saves_at_pick
+            and not self._safetensor_service.is_saving()
+        ):
+            return False
+        self._view.set_status_message(
+            "Thumbnail not set: a save started while it was being prepared."
+        )
+        return True
+
+    def _run_thumbnail_work(
+        self,
+        work: Callable[[Callable[[], bool]], Any],
+        on_finished: Callable[[Any], None],
+    ):
+        """Run work on a worker thread, then on_finished with its result on
+        this one. Work stopped by opening another file or closing reports
+        nothing."""
+        worker = ThumbnailWorker(work)
+        self._thumbnail_worker = worker
+        self._on_thumbnail_work_done = on_finished
+        # Slots of this object, so they run on its thread, not the worker's
+        worker.finished.connect(self._on_thumbnail_work_finished)
+        worker.error.connect(self._on_thumbnail_work_failed)
+        worker.done.connect(self._on_thumbnail_worker_done)
+        worker.start()
+
+    @Slot(object)
+    def _on_thumbnail_work_finished(self, result: Any):
+        on_finished = self._on_thumbnail_work_done
+        if self._end_thumbnail_work(self.sender()):
+            on_finished(result)
+
+    @Slot(str)
+    def _on_thumbnail_work_failed(self, message: str):
+        if self._end_thumbnail_work(self.sender()):
+            logger.warning(f"Could not set the thumbnail: {message}")
+            self._view.set_status_message(
+                "Could not set the thumbnail: the image cannot be read."
+            )
+
+    def _end_thumbnail_work(self, worker: Any) -> bool:
+        """Whether worker's report is still wanted; ends its thread if so."""
+        if worker is None or worker is not self._thumbnail_worker:
+            return False
+        self._thumbnail_worker.stop()
+        self._thumbnail_worker = None
+        self._forget_thumbnail_work_done()
+        return True
+
+    def _forget_thumbnail_work_done(self):
+        # The continuation refers back to this controller: dropping it keeps
+        # the two out of a reference cycle, which Python would free at a
+        # moment of its own choosing, in the middle of other Qt work
+        self._on_thumbnail_work_done = _ignore_result
+
+    @Slot()
+    def _on_thumbnail_worker_done(self):
+        worker = self.sender()
+        if worker in self._abandoned_thumbnail_workers:
+            worker.stop()
+            self._abandoned_thumbnail_workers.remove(worker)
+
+    def _abandon_thumbnail_work(self):
+        """Drop the running thumbnail work's report without waiting for it,
+        so the window stays responsive."""
+        if self._thumbnail_worker is not None:
+            self._thumbnail_worker.abandon()
+            self._abandoned_thumbnail_workers.append(self._thumbnail_worker)
+            self._thumbnail_worker = None
+            self._forget_thumbnail_work_done()
+
+    def _stop_thumbnail_work(self):
+        """Stop all thumbnail work and wait for it: only when closing."""
+        self._abandon_thumbnail_work()
+        for worker in self._abandoned_thumbnail_workers:
+            worker.stop()
+        self._abandoned_thumbnail_workers.clear()
+
+    def _pick_thumbnail_file(self) -> str:
         filepath, _ = QFileDialog.getOpenFileName(
             self._view,
             "Select Thumbnail Image",
             "",
             "Image Files (*.png *.jpg *.jpeg *.bmp *.gif *.tiff *.tif *.webp *.svg *.ico);;All Files (*)",
         )
-        if filepath:
-            try:
-                self._model.set_value(
-                    "modelspec.thumbnail",
-                    filepath_to_data_uri(filepath),
-                    source=ChangeSource.PROGRAMMATIC,
-                )
+        return filepath
 
-                self._view.set_status_message("Thumbnail set.", 3000)
-            except Exception as e:
-                self._view.set_status_message(f"Error setting thumbnail: {e}")
+    def _ask_thumbnail_size(self, text: str) -> ThumbnailSizeChoice:
+        """Offer to downscale a thumbnail over the size limit, keep it as
+        chosen, or cancel."""
+        box = QMessageBox(self._view)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Large Thumbnail")
+        box.setText(text)
+        downscale = box.addButton("Downscale", QMessageBox.ButtonRole.AcceptRole)
+        keep = box.addButton("Keep as Chosen", QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(downscale)
+        box.setEscapeButton(cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is downscale:
+            return ThumbnailSizeChoice.DOWNSCALE
+        if clicked is keep:
+            return ThumbnailSizeChoice.KEEP
+        return ThumbnailSizeChoice.CANCEL
 
     @Slot()
     def on_clear_thumbnail_requested(self):
@@ -559,6 +729,8 @@ class MainController(QObject):
         if self._safetensor_service.is_saving():
             self._view.set_status_message("Save operation already in progress.")
             return False
+
+        self._saves_started += 1
 
         # The hash check holds the file open, which would block replacing it
         self._cancel_hash_check()
@@ -655,6 +827,7 @@ class MainController(QObject):
             self._start_hash_check(announce=False)
 
     def shutdown(self):
+        self._stop_thumbnail_work()
         self._safetensor_service.shutdown()
         self._config_service.remove_recent_files_observer(self._on_recent_files_changed)
         self._theme_service.remove_theme_changed_observer(self._on_theme_changed)

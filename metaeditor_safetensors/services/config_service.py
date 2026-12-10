@@ -103,3 +103,11 @@ class ConfigService:
 
     def get_window_size(self) -> tuple[int, int]:
         return (self.settings.window.width, self.settings.window.height)
+
+    def get_thumbnail_size_limit(self) -> int:
+        """The thumbnail size limit, in bytes of stored size."""
+        return self.settings.thumbnail_size_limit
+
+    def set_thumbnail_size_limit(self, limit: int):
+        self.settings.thumbnail_size_limit = limit
+        self._save()

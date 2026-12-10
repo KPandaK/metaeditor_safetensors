@@ -1,12 +1,13 @@
 import logging
 from typing import Any, Dict, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
     QLabel,
@@ -18,11 +19,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..models.settings import MIN_THUMBNAIL_SIZE_LIMIT
 from ..models.theme import ThemeType
 from ..services.config_service import ConfigService
 from ..services.theme_service import ThemeService
 
 logger = logging.getLogger(__name__)
+
+BYTES_PER_MB = 1_000_000
+# The field's top, set far past any metadata a model file could hold, since
+# the limit has no upper bound of its own
+MAX_THUMBNAIL_SIZE_LIMIT_MB = 1_000_000.0
 
 
 class SettingsDialog(QDialog):
@@ -36,6 +43,7 @@ class SettingsDialog(QDialog):
         self._theme_service: Optional[ThemeService] = None
         self._config_service: Optional[ConfigService] = None
         self._original_settings = {}
+        self._shown_thumbnail_size_limit = 0.0
 
         # Set up UI
         self._setup_ui()
@@ -58,7 +66,7 @@ class SettingsDialog(QDialog):
         # Theme tab
         self._setup_theme_tab()
 
-        # General tab (placeholder)
+        # General tab
         self._setup_general_tab()
 
         # Button box
@@ -131,17 +139,25 @@ class SettingsDialog(QDialog):
         self._theme_mode_group.addButton(self.custom_theme_radio, 3)
 
     def _setup_general_tab(self):
-        """Set up the general settings tab (placeholder)."""
         general_tab = QWidget()
         general_layout = QVBoxLayout(general_tab)
 
-        general_placeholder = QLabel(
-            "General settings will be added in future versions."
+        thumbnail_group = QGroupBox("Thumbnail")
+        thumbnail_layout = QFormLayout(thumbnail_group)
+        self.thumbnail_size_limit_spin = QDoubleSpinBox()
+        self.thumbnail_size_limit_spin.setDecimals(1)
+        self.thumbnail_size_limit_spin.setSingleStep(0.1)
+        self.thumbnail_size_limit_spin.setRange(
+            MIN_THUMBNAIL_SIZE_LIMIT / BYTES_PER_MB, MAX_THUMBNAIL_SIZE_LIMIT_MB
         )
-        general_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        general_layout.addWidget(general_placeholder)
+        self.thumbnail_size_limit_spin.setSuffix(" MB")
+        self.thumbnail_size_limit_spin.setToolTip(
+            "A thumbnail you pick whose stored size is above this limit "
+            "gets an offer to downscale it."
+        )
+        thumbnail_layout.addRow("Size limit:", self.thumbnail_size_limit_spin)
+        general_layout.addWidget(thumbnail_group)
 
-        # Add spacer
         general_spacer = QSpacerItem(
             20, 40, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding
         )
@@ -186,6 +202,12 @@ class SettingsDialog(QDialog):
 
         # Store original settings
         self._original_settings = {"theme_preference": current_preference}
+
+        self.thumbnail_size_limit_spin.setValue(
+            self._config_service.get_thumbnail_size_limit() / BYTES_PER_MB
+        )
+        # As shown, which rounds a limit edited by hand to a step of 0.1 MB
+        self._shown_thumbnail_size_limit = self.thumbnail_size_limit_spin.value()
 
         # Set UI state based on current preference
         if current_preference == ThemeType.SYSTEM:
@@ -272,6 +294,14 @@ class SettingsDialog(QDialog):
         """Save the current preview settings as permanent."""
         if not self._config_service:
             return
+
+        # Saved only when changed, so a limit edited by hand is kept as it is
+        shown_limit = self.thumbnail_size_limit_spin.value()
+        if shown_limit != self._shown_thumbnail_size_limit:
+            self._config_service.set_thumbnail_size_limit(
+                round(shown_limit * 10) * (BYTES_PER_MB // 10)
+            )
+            self._shown_thumbnail_size_limit = shown_limit
 
         theme_identifier = self._get_selected_theme_identifier()
         if theme_identifier:

@@ -419,3 +419,39 @@ def test_window_size_edge_cases(temp_config_file):
     # Test with zero values
     config_service.set_window_size(0, 0)
     assert config_service.get_window_size() == (0, 0)
+
+
+def test_thumbnail_size_limit_defaults_to_2_mb_and_persists(temp_config_file):
+    """verifies: FLOW-SET-THUMBNAIL-R11, verifies: FLOW-SET-THUMBNAIL-R13"""
+    config = ConfigService(temp_config_file)
+    assert config.get_thumbnail_size_limit() == 2_000_000
+
+    config.set_thumbnail_size_limit(300_000)
+
+    assert ConfigService(temp_config_file).get_thumbnail_size_limit() == 300_000
+
+
+@pytest.mark.parametrize(
+    "stored,used",
+    [
+        ('"lots"', 2_000_000),
+        ("null", 2_000_000),
+        ("5", 100_000),
+        ("1.5e6", 1_500_000),
+        ("1e400", 2_000_000),
+        ("Infinity", 2_000_000),
+        ("-Infinity", 2_000_000),
+        ("NaN", 2_000_000),
+    ],
+)
+def test_an_unusable_thumbnail_size_limit_keeps_the_other_settings(
+    temp_config_file, stored, used
+):
+    temp_config_file.write_text(
+        '{"theme": "dark", "thumbnail_size_limit": %s}' % stored, encoding="utf-8"
+    )
+
+    config = ConfigService(temp_config_file)
+
+    assert config.get_thumbnail_size_limit() == used
+    assert config.get_theme_preference() == "dark"
