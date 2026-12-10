@@ -264,3 +264,17 @@ def test_a_narrow_window_keeps_the_whole_width_of_the_form(ui, tmp_path):
     assert ui.view.width() > 300  # the window stops at the form's minimum width
     ui.scroll_to("license")
     assert ui.field_fully_visible("license")
+
+
+def test_set_hash_is_a_button_centred_in_the_dark_status_bar(ui, tmp_path):
+    ui.use_theme("dark-modern")
+    wrong = {**COMPLETE, "modelspec.hash_sha256": "0x" + "0" * 64}
+
+    ui.open(write_model_file(tmp_path / "badhash.safetensors", wrong))
+    ui.screenshot("dark-hash-offer")
+    ui.screenshot("dark-hash-offer-status-bar", ui.status_bar_area)
+
+    assert ui.hash_offer_shown
+    button, bar = ui.set_hash_button_area, ui.status_bar_area
+    assert abs(button.center().y() - bar.center().y()) <= 1
+    assert button.height() < bar.height()
