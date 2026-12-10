@@ -189,29 +189,6 @@ class WidgetBindingService:
                     # Re-enable signals
                     binding.widget.blockSignals(False)
 
-    def clear_all_widgets(self) -> None:
-        logger.debug("Clearing all widgets")
-
-        for binding in self._bindings:
-            try:
-                binding.widget.blockSignals(True)
-
-                # Set appropriate empty/default value based on widget type
-                setter = _resolve(binding.widget, binding.setter)
-                if binding.setter == "setDateTime":
-                    setter(NO_DATE)
-                elif binding.setter == "setCurrentIndex":
-                    # For comboboxes, set to first item (usually "Unknown")
-                    setter(0)
-                else:
-                    # Text fields and anything else show an empty string
-                    setter("")
-
-            except Exception as e:
-                logger.error(f"Error clearing widget {binding.field_key}: {e}")
-            finally:
-                binding.widget.blockSignals(False)
-
 
 # Converter functions for common data types. Every value they give the
 # metadata is a string; an empty string removes the key.
