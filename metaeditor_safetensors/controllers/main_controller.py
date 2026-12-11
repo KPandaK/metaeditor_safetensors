@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, Slot
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
+from ..models.custom_fields import check_key, custom_fields
 from ..models.metadata import ChangeSource, Metadata
 from ..services.config_service import ConfigService
 from ..services.modelspec_service import ModelSpecService
@@ -17,6 +18,7 @@ from ..services.utility import (
     data_uri_to_pixmap,
     downscale_to_limit,
     megabytes_apart,
+    metadata_value_as_string,
     non_string_keys,
     prepare_thumbnail,
 )
@@ -127,6 +129,12 @@ class MainController(QObject):
         self._view.view_thumbnail_requested.connect(self.on_view_thumbnail_requested)
 
         self._view.set_hash_requested.connect(self.on_set_hash_requested)
+
+        custom_fields = self._view.ui.custom_fields
+        custom_fields.field_added.connect(self.on_custom_field_added)
+        custom_fields.key_changed.connect(self.on_custom_key_changed)
+        custom_fields.value_changed.connect(self.on_custom_value_changed)
+        custom_fields.field_removed.connect(self.on_custom_field_removed)
         self._view.set_close_guard(self.can_close)
 
     def run(self):
@@ -175,6 +183,7 @@ class MainController(QObject):
         try:
             self._view.set_status_message(f"Reading metadata from {filepath}...")
             metadata = self._safetensor_service.read_metadata(filepath)
+            self._view.ui.custom_fields.clear()
             self._model.load_data(metadata)
 
             self.update_view()
@@ -213,6 +222,8 @@ class MainController(QObject):
             self._view.set_status_message("Please wait for the save to finish.")
             return False
 
+        if not self._enter_typed_fields():
+            return False
         if not self._model.is_dirty():
             return True
 
@@ -352,6 +363,7 @@ class MainController(QObject):
         self._update_hash_offer()
         self._update_model_type()
         self._update_non_string_notice()
+        self._update_custom_fields()
 
         # Update widgets based on change source and field
         binding_service = WidgetBindingService()
@@ -370,6 +382,95 @@ class MainController(QObject):
         # Shown only: the model type is detected, never written to the file
         self._view.set_model_type(
             self._modelspec_service.get_compliance_result().model_category
+        )
+
+    def _update_custom_fields(self):
+        fields = self._view.ui.custom_fields
+        fields.set_fields(
+            [
+                (key, metadata_value_as_string(value))
+                for key, value in custom_fields(self._model.get_all_data())
+            ]
+        )
+        # A key refused before may be accepted now, or refused for another reason
+        for held_key, typed_key in fields.refused_keys():
+            fields.show_error(held_key, self._check_custom_key(typed_key, held_key)[1])
+
+    def _enter_typed_fields(self) -> bool:
+        """Enter what was typed in the list and not yet entered, as Enter or
+        Add would, so it counts before anything checks for unsaved changes.
+
+        Returns False, saying so, when a key typed is refused: the save, open
+        or close asking must not go ahead, or what was typed would be lost.
+        """
+        fields = self._view.ui.custom_fields
+        entered = True
+        for held_key, typed_key in fields.typed_keys():
+            entered = self.on_custom_key_changed(held_key, typed_key) and entered
+        new_field = fields.typed_new_field()
+        if new_field is not None:
+            entered = self.on_custom_field_added(*new_field) and entered
+        if not entered:
+            self._view.set_status_message(
+                "A custom field's key was refused. Correct it, or clear what "
+                "you typed, first."
+            )
+        return entered
+
+    # --- Custom fields ---
+
+    def _check_custom_key(self, typed: str, own_key: Optional[str] = None):
+        return check_key(
+            typed,
+            self._model.get_all_data().keys(),
+            WidgetBindingService().bound_keys(),
+            own_key,
+        )
+
+    @Slot(str, str)
+    def on_custom_field_added(self, typed_key: str, value: str) -> bool:
+        """Add the field typed; False when its key is refused."""
+        custom_fields = self._view.ui.custom_fields
+        key, error = self._check_custom_key(typed_key)
+        if error:
+            custom_fields.show_error(None, error)
+            return False
+        self._model.set_value(
+            key, value, source=ChangeSource.USER, source_widget=custom_fields
+        )
+        custom_fields.clear_new_field()
+        return True
+
+    @Slot(str, str)
+    def on_custom_key_changed(self, held_key: str, typed_key: str) -> bool:
+        """Rename the field held as held_key; False when the key is refused."""
+        custom_fields = self._view.ui.custom_fields
+        key, error = self._check_custom_key(typed_key, own_key=held_key)
+        if error:
+            custom_fields.show_error(held_key, error)
+            return False
+        if key == held_key:
+            # Only spaces were added around the key it is held under
+            custom_fields.show_key(held_key)
+            return True
+        self._model.rename_key(
+            held_key, key, source=ChangeSource.USER, source_widget=custom_fields
+        )
+        return True
+
+    @Slot(str, str)
+    def on_custom_value_changed(self, key: str, value: str):
+        self._model.set_value(
+            key,
+            value,
+            source=ChangeSource.USER,
+            source_widget=self._view.ui.custom_fields,
+        )
+
+    @Slot(str)
+    def on_custom_field_removed(self, key: str):
+        self._model.remove_value(
+            key, source=ChangeSource.USER, source_widget=self._view.ui.custom_fields
         )
 
     def _update_non_string_notice(self):
@@ -555,8 +656,8 @@ class MainController(QObject):
 
     @Slot()
     def on_clear_thumbnail_requested(self):
-        self._model.set_value(
-            "modelspec.thumbnail", "", source=ChangeSource.PROGRAMMATIC
+        self._model.remove_value(
+            "modelspec.thumbnail", source=ChangeSource.PROGRAMMATIC
         )
 
         self._view.set_status_message("Thumbnail cleared.", 3000)
@@ -605,6 +706,8 @@ class MainController(QObject):
             self._view.set_status_message("Please open a file first.")
             return
 
+        if not self._enter_typed_fields():
+            return
         if not self._model.is_dirty():
             self._view.set_status_message("No changes to save.")
             return
@@ -658,6 +761,9 @@ class MainController(QObject):
     def on_save_as_requested(self):
         if not self._current_file:
             self._view.set_status_message("Please open a file first.")
+            return
+
+        if not self._enter_typed_fields():
             return
 
         # Show save file dialog in the current file's directory
@@ -750,6 +856,7 @@ class MainController(QObject):
         binding_service.initialize_widgets_from_metadata()
         self._update_model_type()
         self._update_non_string_notice()
+        self._update_custom_fields()
 
         # Enable fields only if a file is loaded
         self._view.set_all_fields_enabled(self._current_file is not None)

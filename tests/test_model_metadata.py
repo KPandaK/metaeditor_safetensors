@@ -311,3 +311,64 @@ class TestMetadata:
         # Verify the change was tracked
         assert model.is_dirty()
         assert "level1" in model.get_dirty_fields()
+
+
+class TestKeyOperations:
+    """Adding, renaming and removing keys, as the custom fields list and the
+    raw metadata view do."""
+
+    def test_an_empty_value_is_held(self, model):
+        """verifies: FLOW-CUSTOM-FIELDS-R10"""
+        model.set_value("empty", "")
+        assert model.get_all_data() == {"empty": ""}
+
+    def test_clearing_a_value_keeps_the_key(self, model):
+        """verifies: FLOW-CUSTOM-FIELDS-R10"""
+        model.load_data({"key": "value"})
+        model.set_value("key", "")
+        assert model.get_all_data() == {"key": ""}
+        assert model.is_dirty()
+
+    def test_remove_value_removes_the_key(self, model, observer_tracker):
+        """verifies: FLOW-CUSTOM-FIELDS-R05"""
+        model.load_data({"key": "value", "other": "x"})
+        model.add_observer(observer_tracker.observer)
+        model.remove_value("key")
+        assert model.get_all_data() == {"other": "x"}
+        assert observer_tracker.called
+
+    def test_removing_a_missing_key_notifies_no_one(self, model, observer_tracker):
+        model.add_observer(observer_tracker.observer)
+        model.remove_value("missing")
+        assert not observer_tracker.called
+
+    def test_rename_moves_the_value_and_keeps_its_place(self, model):
+        """verifies: FLOW-CUSTOM-FIELDS-R04"""
+        model.load_data({"a": "1", "b": "2", "c": "3"})
+        model.rename_key("b", "renamed")
+        assert list(model.get_all_data().items()) == [
+            ("a", "1"),
+            ("renamed", "2"),
+            ("c", "3"),
+        ]
+
+    def test_renaming_back_leaves_no_changes(self, model):
+        """verifies: FLOW-CUSTOM-FIELDS-R11"""
+        model.load_data({"a": "1"})
+        model.rename_key("a", "b")
+        assert model.is_dirty()
+        model.rename_key("b", "a")
+        assert not model.is_dirty()
+
+    def test_rename_onto_a_held_key_is_refused(self, model):
+        model.load_data({"a": "1", "b": "2"})
+        with pytest.raises(KeyError):
+            model.rename_key("a", "b")
+        assert model.get_all_data() == {"a": "1", "b": "2"}
+
+    def test_rename_notifies_for_both_keys(self, model):
+        model.load_data({"a": "1"})
+        fields = []
+        model.add_observer(lambda field=None, **_: fields.append(field))
+        model.rename_key("a", "b")
+        assert fields == ["a", "b"]
