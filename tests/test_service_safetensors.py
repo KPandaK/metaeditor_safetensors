@@ -627,15 +627,17 @@ def test_a_save_as_from_a_file_gone_missing_leaves_the_folder_alone(
     assert folder_contents(model_folder) == before
 
 
-def test_a_save_is_on_the_disk_before_it_replaces_the_model(
-    service, model_folder, mocker
-):
+def test_a_save_is_on_the_disk_before_it_replaces_the_model(service, tmp_path, mocker):
     """A crash just after a save must find the old model or the new one,
     never a file the disk had not yet been given.
 
     verifies: PRD-METAEDITOR-R04
     """
-    target = model_folder / "model.safetensors"
+    # Copied in whole megabytes and then a tail small enough to wait in
+    # Python's write buffer until it is flushed
+    target = write_model_file(
+        tmp_path / "model.safetensors", {"a": "1"}, bytes(2 * 1024 * 1024 + 100)
+    )
     module = "metaeditor_safetensors.services.safetensors_service.os"
     events = []
     fsync, replace = os.fsync, os.replace
