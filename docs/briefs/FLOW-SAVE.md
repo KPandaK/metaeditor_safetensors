@@ -28,6 +28,7 @@ A model file is open. The user chooses File > Save (Ctrl+S) or File > Save As (C
 
 - **No file open.** The product says to open a file first.
 - **No unsaved changes (Save).** After what is typed in the custom fields list is entered, there are none: the product says there are no changes to save and writes nothing.
+- **Save As names a file that exists**, as typed or once `.safetensors` is added: typing `model` where `model.safetensors` exists names that model. The product asks before replacing it, once, and writes nothing if the user declines.
 - **A save already running.** The product does not start another and says one is in progress.
 - **The write fails or is interrupted.** The file on disk stays as it was (PRD-METAEDITOR-R04). The status bar says the save failed, the unsaved changes remain, and the form can be edited again. After a failed Save As the open file is still the one it was. If the save was chosen in the unsaved-changes prompt, the product neither opens the other file nor closes.
 
@@ -48,6 +49,7 @@ A model file is open. The user chooses File > Save (Ctrl+S) or File > Save As (C
 - **FLOW-SAVE-R13**: While a save runs, the product shall not start another save and shall say one is in progress.
 - **FLOW-SAVE-R14**: When a save as succeeds, the product shall make the new file the open file.
 - **FLOW-SAVE-R15**: When the user chooses Save in the unsaved-changes prompt and the save fails, the product shall neither open the other file nor close.
+- **FLOW-SAVE-R16**: When the user saves as a name that, with `.safetensors` added if it lacked it, names a file that exists, the product shall ask before replacing that file, and write nothing unless the user agrees.
 
 ## Out of scope
 
@@ -60,5 +62,6 @@ None.
 
 ## Changes
 
+- 2026-12-11: added R16 from implementation (PR #87). Save As asks before replacing a file the name names once `.safetensors` is added, since adding the suffix after the dialog's own question could replace a model without asking. This is the orchestrator's call: it serves the goal of never putting a model at risk.
 - 2026-12-08: step 1 enters what is typed in the custom fields list before saving, to agree with FLOW-CUSTOM-FIELDS-R14 to R16.
 - 2026-12-08: created from the app as built. Ready, not built: R02, R03, R04, R08, R10, R12, R13 and R15 have no test yet; R12's failed-save case is checked but not its successful one.

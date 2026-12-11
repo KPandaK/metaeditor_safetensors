@@ -17,6 +17,7 @@ Read this before setting up a checkout, running the app or tests, or when a buil
 
 ## Background work
 
+- Run work off the UI thread through `BackgroundRunner` in `services/background_runner.py`, one runner per kind of work. It calls back on the UI thread, abandons a run without waiting, and waits only on `stop()`, which is for closing or for work that must let go of a file first.
 - Connect a worker's signals to slots of a `QObject` that lives on the UI thread, decorated with `@Slot`. A signal connected to a lambda or plain function runs it on the emitting thread, so the handler touches widgets off the UI thread, and a test that happens to pass hides it.
 
 ## Test and check

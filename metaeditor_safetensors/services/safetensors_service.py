@@ -3,12 +3,9 @@ import json
 import logging
 import os
 import struct
-from typing import Any, Callable, Dict, Optional
+from typing import Any, BinaryIO, Callable, Dict, Optional
 
-from PySide6.QtCore import QThread
-
-from .hash_worker import HashWorker
-from .save_worker import SaveWorker
+from .background_runner import BackgroundRunner
 from .utility import metadata_value_as_string, non_string_keys
 
 logger = logging.getLogger(__name__)
@@ -27,15 +24,42 @@ def to_string_metadata(metadata: Dict[str, Any]) -> Dict[str, str]:
     }
 
 
+def _create_temp_file(filepath: str) -> BinaryIO:
+    """Create the file a save writes before it replaces filepath, beside it,
+    under a name no file has: a file already there is the user's to keep."""
+    for attempt in range(100):
+        candidate = f"{filepath}.{attempt}.tmp" if attempt else f"{filepath}.tmp"
+        try:
+            return open(candidate, "xb")
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"No free name for a temporary file beside {filepath}")
+
+
+def _sync_folder(filepath: str) -> None:
+    """Put the folder entry naming filepath on the disk, where the system
+    allows it. Windows cannot open a folder for this; there, and if it fails,
+    a crash can at worst undo the rename and leave the old file."""
+    if os.name == "nt":
+        return
+    try:
+        folder = os.open(os.path.dirname(os.path.abspath(filepath)), os.O_RDONLY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
+    except OSError as e:
+        # The file is saved by now: this must not report the save as failed
+        logger.warning("Could not sync the folder of %s: %s", filepath, e)
+
+
 class SafetensorsService:
     # Bytes of tensor data hashed between progress reports and cancel checks
     HASH_CHUNK_SIZE = 4 * 1024 * 1024
 
-    def __init__(self):
-        self._save_worker: Optional[SaveWorker] = None
-        self._worker_thread: Optional[QThread] = None
-        self._hash_worker: Optional[HashWorker] = None
-        self._hash_thread: Optional[QThread] = None
+    def __init__(self) -> None:
+        self._hash_runner = BackgroundRunner()
+        self._save_runner = BackgroundRunner()
 
     def read_metadata(self, filepath: str) -> Dict[str, Any]:
         try:
@@ -76,11 +100,13 @@ class SafetensorsService:
         progress_callback: Optional[Callable[[int], None]] = None,
         source_filepath: Optional[str] = None,
     ) -> str:
-        temp_filepath = filepath + ".tmp"
         source_file = source_filepath or filepath
+        # Set once this save has made its temporary file, which only it removes
+        temp_filepath: Optional[str] = None
 
         try:
-            with open(source_file, "rb") as f_in, open(temp_filepath, "wb") as f_out:
+            with open(source_file, "rb") as f_in, _create_temp_file(filepath) as f_out:
+                temp_filepath = f_out.name
                 # Read and update the header
                 header_len_bytes = f_in.read(8)
                 if len(header_len_bytes) != 8:
@@ -124,8 +150,15 @@ class SafetensorsService:
                             progress = 100
                         progress_callback(min(progress, 100))
 
+                # On the disk before it replaces the model, so a crash leaves
+                # the old file or the new one, never a part-written one
+                f_out.flush()
+                os.fsync(f_out.fileno())
+
             # Replace the original file with the temp file
             os.replace(temp_filepath, filepath)
+            temp_filepath = None
+            _sync_folder(filepath)
 
             if progress_callback is not None:
                 progress_callback(100)
@@ -133,13 +166,9 @@ class SafetensorsService:
             return filepath
 
         except Exception as e:
-            # Clean up the temp file on error
-            if os.path.exists(temp_filepath):
-                os.remove(temp_filepath)
             raise IOError(f"Failed to save file: {e}")
         finally:
-            # Final cleanup just in case
-            if os.path.exists(temp_filepath):
+            if temp_filepath is not None:
                 try:
                     os.remove(temp_filepath)
                 except OSError:
@@ -204,30 +233,26 @@ class SafetensorsService:
         """Hash the file on a worker thread, cancelling any hash in progress."""
         self.cancel_hash()
 
-        self._hash_worker = HashWorker(self, filepath)
-        self._hash_thread = QThread()
-        self._hash_worker.moveToThread(self._hash_thread)
+        def hash_file(
+            is_cancelled: Callable[[], bool], report_progress: Callable[[int], None]
+        ) -> Optional[str]:
+            return self.calculate_hash(
+                filepath, progress_callback=report_progress, is_cancelled=is_cancelled
+            )
 
-        if progress_callback:
-            self._hash_worker.progress.connect(progress_callback)
-        if success_callback:
-            self._hash_worker.finished.connect(success_callback)
-        if error_callback:
-            self._hash_worker.error.connect(error_callback)
+        def on_finished(file_hash: str) -> None:
+            if success_callback:
+                success_callback(filepath, file_hash)
 
-        self._hash_thread.started.connect(self._hash_worker.run)
-        self._hash_worker.done.connect(self._hash_thread.quit)
-        self._hash_thread.start()
+        def on_error(message: str) -> None:
+            if error_callback:
+                error_callback(filepath, message)
+
+        self._hash_runner.start(hash_file, on_finished, on_error, progress_callback)
 
     def cancel_hash(self) -> None:
         """Stop a hash in progress and wait until it no longer holds the file."""
-        if self._hash_worker is not None:
-            self._hash_worker.cancel()
-        if self._hash_thread is not None:
-            self._hash_thread.quit()
-            self._hash_thread.wait()
-        self._hash_thread = None
-        self._hash_worker = None
+        self._hash_runner.stop()
 
     def write_metadata_async(
         self,
@@ -241,43 +266,24 @@ class SafetensorsService:
         if self.is_saving():
             return False
 
-        self._save_worker = SaveWorker(self, filepath, metadata, source_filepath)
-        self._worker_thread = QThread()
-        self._save_worker.moveToThread(self._worker_thread)
+        def write(
+            is_cancelled: Callable[[], bool], report_progress: Callable[[int], None]
+        ) -> str:
+            return self.write_metadata(
+                filepath,
+                metadata,
+                progress_callback=report_progress,
+                source_filepath=source_filepath,
+            )
 
-        # Connect signals to callbacks
-        if progress_callback:
-            self._save_worker.progress.connect(progress_callback)
-        if success_callback:
-            self._save_worker.finished.connect(success_callback)
-        if error_callback:
-            self._save_worker.error.connect(error_callback)
-
-        # Connect thread started signal to worker run method
-        self._worker_thread.started.connect(self._save_worker.run)
-
-        # Connect cleanup - use queued connections to avoid blocking
-        self._save_worker.finished.connect(self._worker_thread.quit)
-        self._save_worker.error.connect(self._worker_thread.quit)
-        self._worker_thread.finished.connect(self._on_save_finished)
-
-        # Start thread
-        self._worker_thread.start()
+        self._save_runner.start(
+            write, success_callback, error_callback, progress_callback
+        )
         return True
 
     def is_saving(self) -> bool:
-        return self._worker_thread is not None and self._worker_thread.isRunning()
-
-    def _on_save_finished(self):
-        if self._worker_thread:
-            self._worker_thread.wait()
-            self._worker_thread = None
-        self._save_worker = None
+        return self._save_runner.is_running()
 
     def shutdown(self):
-        self.cancel_hash()
-        if self._worker_thread and self._worker_thread.isRunning():
-            self._worker_thread.quit()
-            self._worker_thread.wait(5000)  # Wait up to 5 seconds
-        self._worker_thread = None
-        self._save_worker = None
+        self._hash_runner.stop()
+        self._save_runner.stop()

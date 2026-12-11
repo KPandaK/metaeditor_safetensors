@@ -10,8 +10,16 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, List, Optional, Tuple
 
-from PySide6.QtCore import QMimeData, QPoint, QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QKeySequence, QTextDocument
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QRect, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import (
+    QAction,
+    QDragEnterEvent,
+    QDragLeaveEvent,
+    QDragMoveEvent,
+    QDropEvent,
+    QKeySequence,
+    QTextDocument,
+)
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -177,6 +185,18 @@ class UiDriver:
         return fields.new_key_edit.text(), value_text(fields.new_value_edit)
 
     @property
+    def recent_files(self) -> List[Path]:
+        """The files File > Open Recent lists, in order."""
+        files = []
+        for action in self.view.recent_files_menu.actions():
+            if action.isSeparator():
+                break
+            if action.isEnabled():
+                # Each entry shows the file's name, with its path as tooltip
+                files.append(Path(action.toolTip()))
+        return files
+
+    @property
     def raw_metadata_shown(self) -> bool:
         return self._raw_metadata_view() is not None
 
@@ -201,13 +221,43 @@ class UiDriver:
     # -- what the user does -------------------------------------------------
 
     def open(self, path: Path, wait: bool = True):
-        """Open a file the way a drop onto the window does. With wait unset,
+        """Open a file by dropping it onto the window. With wait unset,
         return while the hash check may still be running."""
-        self.view.file_dropped.emit(str(path))
+        assert self.drop(path), f"the window did not accept {path.name}"
         if wait:
             self.wait_until_idle()
         else:
             QTest.qWait(50)
+
+    def drop(self, path: Path, onto: Optional[str] = None) -> bool:
+        """Drag the file from a file manager and drop it onto the form field
+        named, or the middle of the window. The window routes the drag as it
+        does the system's. Returns whether the window accepted it: the system
+        drops a file only where it was accepted while dragged."""
+        dragged = QMimeData()
+        dragged.setUrls([QUrl.fromLocalFile(str(path))])
+        if onto is None:
+            point = self.view.rect().center()
+        else:
+            widget = self.field(onto)
+            self._scroll_to(widget)
+            point = widget.mapTo(self.view, widget.rect().center())
+        drag = (
+            QPointF(point),
+            Qt.DropAction.CopyAction,
+            dragged,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        window = self.view.windowHandle()
+        for event in (QDragEnterEvent(*drag), QDragMoveEvent(*drag)):
+            QApplication.sendEvent(window, event)
+            if not event.isAccepted():
+                QApplication.sendEvent(window, QDragLeaveEvent())
+                return False
+        drop = QDropEvent(*drag)
+        QApplication.sendEvent(window, drop)
+        return drop.isAccepted()
 
     def type_into(self, name: str, text: str, replace: bool = True):
         """Type text into the field, in place of what it holds, or with
@@ -490,7 +540,7 @@ class UiDriver:
             return (
                 controller._hash_running
                 or controller._safetensor_service.is_saving()
-                or controller._thumbnail_worker is not None
+                or controller._thumbnail_runner.is_running()
             )
 
         waited = 0
