@@ -5,10 +5,7 @@ import os
 import struct
 from typing import Any, Callable, Dict, Optional
 
-from PySide6.QtCore import QThread
-
-from .hash_worker import HashWorker
-from .save_worker import SaveWorker
+from .background_runner import BackgroundRunner
 from .utility import metadata_value_as_string, non_string_keys
 
 logger = logging.getLogger(__name__)
@@ -31,11 +28,9 @@ class SafetensorsService:
     # Bytes of tensor data hashed between progress reports and cancel checks
     HASH_CHUNK_SIZE = 4 * 1024 * 1024
 
-    def __init__(self):
-        self._save_worker: Optional[SaveWorker] = None
-        self._worker_thread: Optional[QThread] = None
-        self._hash_worker: Optional[HashWorker] = None
-        self._hash_thread: Optional[QThread] = None
+    def __init__(self) -> None:
+        self._hash_runner = BackgroundRunner()
+        self._save_runner = BackgroundRunner()
 
     def read_metadata(self, filepath: str) -> Dict[str, Any]:
         try:
@@ -204,30 +199,26 @@ class SafetensorsService:
         """Hash the file on a worker thread, cancelling any hash in progress."""
         self.cancel_hash()
 
-        self._hash_worker = HashWorker(self, filepath)
-        self._hash_thread = QThread()
-        self._hash_worker.moveToThread(self._hash_thread)
+        def hash_file(
+            is_cancelled: Callable[[], bool], report_progress: Callable[[int], None]
+        ) -> Optional[str]:
+            return self.calculate_hash(
+                filepath, progress_callback=report_progress, is_cancelled=is_cancelled
+            )
 
-        if progress_callback:
-            self._hash_worker.progress.connect(progress_callback)
-        if success_callback:
-            self._hash_worker.finished.connect(success_callback)
-        if error_callback:
-            self._hash_worker.error.connect(error_callback)
+        def on_finished(file_hash: str) -> None:
+            if success_callback:
+                success_callback(filepath, file_hash)
 
-        self._hash_thread.started.connect(self._hash_worker.run)
-        self._hash_worker.done.connect(self._hash_thread.quit)
-        self._hash_thread.start()
+        def on_error(message: str) -> None:
+            if error_callback:
+                error_callback(filepath, message)
+
+        self._hash_runner.start(hash_file, on_finished, on_error, progress_callback)
 
     def cancel_hash(self) -> None:
         """Stop a hash in progress and wait until it no longer holds the file."""
-        if self._hash_worker is not None:
-            self._hash_worker.cancel()
-        if self._hash_thread is not None:
-            self._hash_thread.quit()
-            self._hash_thread.wait()
-        self._hash_thread = None
-        self._hash_worker = None
+        self._hash_runner.stop()
 
     def write_metadata_async(
         self,
@@ -241,43 +232,24 @@ class SafetensorsService:
         if self.is_saving():
             return False
 
-        self._save_worker = SaveWorker(self, filepath, metadata, source_filepath)
-        self._worker_thread = QThread()
-        self._save_worker.moveToThread(self._worker_thread)
+        def write(
+            is_cancelled: Callable[[], bool], report_progress: Callable[[int], None]
+        ) -> str:
+            return self.write_metadata(
+                filepath,
+                metadata,
+                progress_callback=report_progress,
+                source_filepath=source_filepath,
+            )
 
-        # Connect signals to callbacks
-        if progress_callback:
-            self._save_worker.progress.connect(progress_callback)
-        if success_callback:
-            self._save_worker.finished.connect(success_callback)
-        if error_callback:
-            self._save_worker.error.connect(error_callback)
-
-        # Connect thread started signal to worker run method
-        self._worker_thread.started.connect(self._save_worker.run)
-
-        # Connect cleanup - use queued connections to avoid blocking
-        self._save_worker.finished.connect(self._worker_thread.quit)
-        self._save_worker.error.connect(self._worker_thread.quit)
-        self._worker_thread.finished.connect(self._on_save_finished)
-
-        # Start thread
-        self._worker_thread.start()
+        self._save_runner.start(
+            write, success_callback, error_callback, progress_callback
+        )
         return True
 
     def is_saving(self) -> bool:
-        return self._worker_thread is not None and self._worker_thread.isRunning()
-
-    def _on_save_finished(self):
-        if self._worker_thread:
-            self._worker_thread.wait()
-            self._worker_thread = None
-        self._save_worker = None
+        return self._save_runner.is_running()
 
     def shutdown(self):
-        self.cancel_hash()
-        if self._worker_thread and self._worker_thread.isRunning():
-            self._worker_thread.quit()
-            self._worker_thread.wait(5000)  # Wait up to 5 seconds
-        self._worker_thread = None
-        self._save_worker = None
+        self._hash_runner.stop()
+        self._save_runner.stop()

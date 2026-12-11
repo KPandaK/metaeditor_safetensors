@@ -490,7 +490,7 @@ class UiDriver:
             return (
                 controller._hash_running
                 or controller._safetensor_service.is_saving()
-                or controller._thumbnail_worker is not None
+                or controller._thumbnail_runner.is_running()
             )
 
         waited = 0
