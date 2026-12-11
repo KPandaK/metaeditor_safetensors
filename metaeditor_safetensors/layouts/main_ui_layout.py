@@ -31,6 +31,7 @@ from ..services.widget_binding_service import (
 )
 from ..widgets.collapsible_section import CollapsibleSection
 from ..widgets.custom_fields_list import CustomFieldsList
+from ..widgets.exact_text import ExactText
 from ..widgets.image_widget import ImageWidget
 from ..widgets.optional_date_time_edit import OptionalDateTimeEdit
 from ..widgets.vertical_scroll_area import VerticalScrollArea
@@ -162,6 +163,7 @@ class Ui_EditorPanel(object):
 
         self.description_edit = QTextEdit(section)
         self.description_edit.setObjectName("descriptionEdit")
+        self.description_edit.setAcceptRichText(False)
         create_size_policy_for_widget(
             self.description_edit,
             QSizePolicy.Policy.Expanding,
@@ -252,6 +254,7 @@ class Ui_EditorPanel(object):
 
         self.usage_hint_edit = QTextEdit(section)
         self.usage_hint_edit.setObjectName("usageHintEdit")
+        self.usage_hint_edit.setAcceptRichText(False)
         self.usage_hint_edit.setMaximumSize(QSize(16777215, 100))
         usage_hint_layout.addWidget(self.usage_hint_edit)
 
@@ -428,6 +431,10 @@ class Ui_EditorPanel(object):
 
     def _setup_bindings(self):
         binding_service = WidgetBindingService()
+        # The text boxes read edits back into the value, so the characters
+        # the user did not touch are held exactly as they were
+        description = ExactText(self.description_edit)
+        usage_hint = ExactText(self.usage_hint_edit)
 
         binding_service.add_binding(
             FieldBinding(
@@ -443,8 +450,8 @@ class Ui_EditorPanel(object):
             FieldBinding(
                 "modelspec.description",
                 self.description_edit,
-                "toPlainText",
-                "setPlainText",
+                description.value,
+                description.show,
                 "textChanged",
             )
         )
@@ -496,8 +503,8 @@ class Ui_EditorPanel(object):
             FieldBinding(
                 "modelspec.usage_hint",
                 self.usage_hint_edit,
-                "toPlainText",
-                "setPlainText",
+                usage_hint.value,
+                usage_hint.show,
                 "textChanged",
             )
         )
