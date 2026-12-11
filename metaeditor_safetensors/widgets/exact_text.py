@@ -159,7 +159,7 @@ def _overlap(a: str, b: str) -> int:
     return k
 
 
-def _turn(old: str, new: str, block: int = 0) -> Optional[int]:
+def _turn(old: str, new: str, block: int) -> Optional[int]:
     """Where old is cut so that new is its two parts swapped, as a block
     moved unchanged leaves it: new == old[turn:] + old[:turn]. None when
     new is not old turned. When old repeats itself, several cuts show the
@@ -265,14 +265,18 @@ class ExactText:
         self._value = ""
         self._shown = Shown("")
         self._showing = False
-        # The value held at each count of undo steps the document has
+        # The value held at each count of undo steps the document has, and
+        # whether the edit being reported added a step, as only a new edit
+        # does: an undo or redo adds none
         self._steps: Dict[int, str] = {0: ""}
+        self._step_added = False
         # The ends of the last text the user selected, in UTF-16 units
         self._selected = (0, 0)
-        # The document is taken once: value_text says why the box's text is
-        # not read through it on every keystroke
+        # The document is taken from the box once: value_text says why it
+        # is not taken on every keystroke
         self._document = edit.document()
         self._document.contentsChange.connect(self._on_change)
+        self._document.undoCommandAdded.connect(self._on_step_added)
         edit.selectionChanged.connect(self._on_selection)
 
     def show(self, value: str):
@@ -296,6 +300,9 @@ class ExactText:
         """The value, with every edit made in the box spliced in."""
         return self._value
 
+    def _on_step_added(self):
+        self._step_added = True
+
     def _on_selection(self):
         cursor = self._edit.textCursor()
         if cursor.hasSelection():
@@ -304,10 +311,15 @@ class ExactText:
     def _on_change(self, position: int, removed: int, added: int):
         if self._showing:
             return
-        after = value_text(self._edit)
+        # Read through a cursor of its own: while setPlainText reports, the
+        # box's cursor still finds the text empty
+        cursor = QTextCursor(self._document)
+        cursor.select(QTextCursor.SelectionType.Document)
+        after = cursor.selectedText().replace(PARAGRAPH_SEPARATOR, "\n")
         steps = self._document.availableUndoSteps()
+        new_step, self._step_added = self._step_added, False
         held = self._steps.get(steps)
-        if held is not None and Shown(held).text == after:
+        if not new_step and held is not None and Shown(held).text == after:
             # An undo or redo back to a step this value was held at
             self._value = held
             self._shown = Shown(held)
@@ -331,7 +343,7 @@ class ExactText:
         )
         self._value = splice(self._value, self._shown, after, start, end, selected)
         self._shown = Shown(self._value)
-        if not self._document.availableRedoSteps():
-            # A new edit drops the steps it can no longer be redone to
-            self._steps = {n: v for n, v in self._steps.items() if n < steps}
+        # An undo or redo only lands on a step an edit since the undo steps
+        # began has recorded here, so a step it no longer reaches is never
+        # given back
         self._steps[steps] = self._value

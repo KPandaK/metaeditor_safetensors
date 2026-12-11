@@ -413,6 +413,60 @@ def test_an_edit_after_undoing_a_drag_is_not_taken_for_the_drag(qtbot):
     assert text.value() == "b\na\r\n"
 
 
+def test_an_edit_after_undoing_that_looks_the_same_is_typed(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17, verifies: FLOW-CUSTOM-FIELDS-R19"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb")
+
+    select(widget, 1, 1)
+    widget.insertPlainText("\n")
+    widget.undo()
+    # Shows as the undone edit did, but the break is typed after the kept one
+    select(widget, 2, 2)
+    widget.insertPlainText("\n")
+
+    assert text.value() == "a\r\n\nb"
+
+
+def test_undo_to_a_step_from_before_the_box_was_held(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    widget = QTextEdit()
+    qtbot.addWidget(widget)
+    widget.setPlainText("a")
+    widget.moveCursor(QTextCursor.MoveOperation.End)
+    widget.insertPlainText("b")
+    text = ExactText(widget)
+
+    widget.undo()
+
+    assert text.value() == "a"
+
+
+def test_text_set_outside_show_is_held_and_starts_the_steps(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb")
+    select(widget, 0, 1)
+    widget.insertPlainText("A")
+
+    widget.setPlainText("A\nb")
+    assert text.value() == "A\nb"
+    widget.moveCursor(QTextCursor.MoveOperation.End)
+    widget.insertPlainText("!")
+    widget.undo()
+    assert text.value() == "A\nb"
+
+
+def test_a_box_without_undo_holds_each_edit(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb")
+    widget.setUndoRedoEnabled(False)
+
+    for start, typed in ((1, "\n"), (3, "\n"), (0, "x")):
+        select(widget, start, start)
+        widget.insertPlainText(typed)
+
+    assert text.value() == "xa\n\r\n\nb"
+
+
 def test_a_break_typed_beside_an_equal_break_lands_where_typed(qtbot):
     """verifies: FLOW-CUSTOM-FIELDS-R17, verifies: FLOW-CUSTOM-FIELDS-R19"""
     widget, text = box_with(qtbot, QTextEdit, "a\r\na")
