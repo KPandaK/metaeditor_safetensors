@@ -39,6 +39,23 @@ def _create_temp_file(filepath: str) -> BinaryIO:
     raise FileExistsError(f"No free name for a temporary file beside {filepath}")
 
 
+def _sync_folder(filepath: str) -> None:
+    """Put the folder entry naming filepath on the disk, where the system
+    allows it. Windows cannot open a folder for this; there, and if it fails,
+    a crash can at worst undo the rename and leave the old file."""
+    if os.name == "nt":
+        return
+    try:
+        folder = os.open(os.path.dirname(os.path.abspath(filepath)), os.O_RDONLY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
+    except OSError as e:
+        # The file is saved by now: this must not report the save as failed
+        logger.warning("Could not sync the folder of %s: %s", filepath, e)
+
+
 class SafetensorsService:
     # Bytes of tensor data hashed between progress reports and cancel checks
     HASH_CHUNK_SIZE = 4 * 1024 * 1024
@@ -138,9 +155,15 @@ class SafetensorsService:
                             progress = 100
                         progress_callback(min(progress, 100))
 
+                # On the disk before it replaces the model, so a crash leaves
+                # the old file or the new one, never a part-written one
+                f_out.flush()
+                os.fsync(f_out.fileno())
+
             # Replace the original file with the temp file
             os.replace(temp_filepath, filepath)
             temp_filepath = None
+            _sync_folder(filepath)
 
             if progress_callback is not None:
                 progress_callback(100)

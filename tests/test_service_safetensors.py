@@ -625,3 +625,37 @@ def test_a_save_as_from_a_file_gone_missing_leaves_the_folder_alone(
         )
 
     assert folder_contents(model_folder) == before
+
+
+def test_a_save_is_on_the_disk_before_it_replaces_the_model(
+    service, model_folder, mocker
+):
+    """A crash just after a save must find the old model or the new one,
+    never a file the disk had not yet been given.
+
+    verifies: PRD-METAEDITOR-R04
+    """
+    target = model_folder / "model.safetensors"
+    module = "metaeditor_safetensors.services.safetensors_service.os"
+    events = []
+    fsync, replace = os.fsync, os.replace
+
+    def record_fsync(fd):
+        events.append(("fsync", os.fstat(fd).st_size))
+        fsync(fd)
+
+    def record_replace(src, dst):
+        events.append(("replace", os.path.getsize(src)))
+        replace(src, dst)
+
+    mocker.patch(f"{module}.fsync", side_effect=record_fsync)
+    mocker.patch(f"{module}.replace", side_effect=record_replace)
+
+    service.write_metadata(str(target), {"a": "2"})
+
+    size = target.stat().st_size
+    # The whole new file reaches the disk before it takes the model's place
+    assert events[:2] == [("fsync", size), ("replace", size)]
+    if os.name != "nt":
+        # and on POSIX, so does the folder entry that now names it
+        assert [e[0] for e in events[2:]] == ["fsync"]
