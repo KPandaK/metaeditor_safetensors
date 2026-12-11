@@ -6,12 +6,15 @@ The About dialog follows the app's look while it is open: a theme the app
 applies and a light/dark switch in the operating system (issue #59).
 """
 
+import gc
 import logging
+import weakref
 
 import pytest
 import shiboken6
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, Qt, QUrl
 from PySide6.QtGui import QColor, QPalette
+from PySide6.QtTest import QTest
 
 from metaeditor_safetensors.app import build_app
 from metaeditor_safetensors.services.widget_binding_service import (
@@ -106,3 +109,36 @@ def test_closing_the_dialog_leaves_no_theme_callback(app, qapp, caplog):
         app.theme_service.apply_theme(DARK)
         app.theme_service._on_system_theme_changed("Light")
     assert "already deleted" not in caplog.text
+
+
+def test_a_closed_dialog_is_freed_without_the_cycle_collector(app, qapp):
+    """Left for the collector, the dialog could be freed on the hash or save
+    worker thread, off the GUI thread (issue #79)."""
+    gc.collect()
+    gc.disable()
+    try:
+        dialog = AboutDialog(app.view)
+        dialog.show()
+        dialog.close()
+        qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        gone = weakref.ref(dialog)
+        del dialog
+        assert gone() is None, "the closed dialog waits for the cycle collector"
+    finally:
+        gc.enable()
+
+
+def test_a_left_click_on_a_link_image_opens_its_link(about, mocker):
+    opened = mocker.patch(
+        "metaeditor_safetensors.views.about_dialog.QDesktopServices.openUrl"
+    )
+
+    QTest.mouseClick(about.ui.github_link, Qt.MouseButton.RightButton)
+    assert not opened.called
+    QTest.mouseClick(about.ui.github_link, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(about.ui.kofi_link, Qt.MouseButton.LeftButton)
+
+    assert [call.args[0] for call in opened.call_args_list] == [
+        QUrl("https://github.com/KPandaK/metaeditor_safetensors"),
+        QUrl("https://ko-fi.com/kpandak"),
+    ]

@@ -327,6 +327,19 @@ class UiDriver:
         QTest.mouseClick(self.view.ui.clear_thumbnail_btn, Qt.MouseButton.LeftButton)
         self.wait_until_idle()
 
+    def open_and_close_about(self) -> str:
+        """Open Help > About, then close it. Returns its window title."""
+        titles: List[str] = []
+
+        def close(widget) -> bool:
+            titles.append(widget.windowTitle())
+            widget.close()
+            return True
+
+        with self._while_modal(close):
+            self.menu("Help/About")
+        return titles[0]
+
     @property
     def thumbnail_size_limit_setting(self) -> float:
         """The thumbnail size limit Settings shows, in MB."""
