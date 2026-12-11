@@ -3,7 +3,8 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -45,6 +46,39 @@ test("allows the inbox and ordinary paths in an implementing session", () => {
 
 test("allows planning-only paths in a planning session", () => {
   assert.equal(exitCode(".claude/agents/a.md", "planning"), 0);
+});
+
+// A worktree declares its own role: the hook reads the role file of the
+// checkout that holds the edited file, not of the checkout the hook runs from.
+function checkout(role) {
+  const dir = mkdtempSync(join(tmpdir(), "guard-"));
+  writeFileSync(join(dir, ".git"), "gitdir: elsewhere\n");
+  if (role) {
+    mkdirSync(join(dir, ".claude"));
+    writeFileSync(join(dir, ".claude", "role.local"), role + "\n");
+  }
+  return dir;
+}
+
+function exitCodeWithoutEnv(filePath) {
+  const env = { ...process.env };
+  delete env.AGENT_ROLE;
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_input: { file_path: filePath } }), env });
+  return r.status;
+}
+
+test("reads the role from the worktree that holds the edited file", () => {
+  const planning = checkout("planning");
+  const implementing = checkout("implementing");
+  const none = checkout(null);
+  try {
+    assert.equal(exitCodeWithoutEnv(join(planning, "CLAUDE.md")), 0);
+    assert.equal(exitCodeWithoutEnv(join(planning, "docs", "adr", "0001-x.md")), 0);
+    assert.equal(exitCodeWithoutEnv(join(implementing, "CLAUDE.md")), 2);
+    assert.equal(exitCodeWithoutEnv(join(none, "docs", "briefs", "FLOW-X.md")), 2);
+  } finally {
+    for (const d of [planning, implementing, none]) rmSync(d, { recursive: true, force: true });
+  }
 });
 
 // The hook as Claude Code runs it: the command .claude/settings.json gives,
