@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -268,28 +269,10 @@ class TestSafetensorsService:
         # A file with no metadata reads as empty: nothing is added
         assert service.read_metadata(test_filepath) == {}
 
-    def test_shutdown_no_worker(self, service):
-        """Test shutdown when no worker exists."""
+    def test_shutdown_with_nothing_running(self, service):
         # Should not raise any errors
         service.shutdown()
-        assert service._worker_thread is None
-        assert service._save_worker is None
-
-    def test_shutdown_worker_not_running(self, service):
-        """Test shutdown when worker exists but not running."""
-        from unittest.mock import MagicMock
-
-        # Create a mock thread that's not running
-        mock_thread = MagicMock()
-        mock_thread.isRunning.return_value = False
-        service._worker_thread = mock_thread
-
-        service.shutdown()
-
-        # Should not call quit() since thread is not running
-        mock_thread.quit.assert_not_called()
-        assert service._worker_thread is None
-        assert service._save_worker is None
+        assert not service.is_saving()
 
 
 class TestSafetensorsServiceAsync:
@@ -342,7 +325,7 @@ class TestSafetensorsServiceAsync:
         assert updated_metadata == new_metadata
 
     def test_write_metadata_async_already_running(
-        self, service, dummy_tensors, dummy_metadata, test_filepath
+        self, service, dummy_tensors, dummy_metadata, test_filepath, qtbot
     ):
         """Test that starting async operation while one is running returns False."""
         # Create initial file
@@ -357,11 +340,11 @@ class TestSafetensorsServiceAsync:
         assert result2 is False
 
         # Clean up
-        if service._worker_thread:
-            service._worker_thread.quit()
-            service._worker_thread.wait(5000)
+        qtbot.waitUntil(lambda: not service.is_saving(), timeout=5000)
 
-    def test_is_saving(self, service, dummy_tensors, dummy_metadata, test_filepath):
+    def test_is_saving(
+        self, service, dummy_tensors, dummy_metadata, test_filepath, qtbot
+    ):
         """Test is_saving() method."""
         # Create initial file
         save_file(dummy_tensors, test_filepath, metadata=dummy_metadata)
@@ -374,15 +357,13 @@ class TestSafetensorsServiceAsync:
         assert result is True
 
         # Wait for completion
-        if service._worker_thread:
-            service._worker_thread.quit()
-            service._worker_thread.wait(5000)
+        qtbot.waitUntil(lambda: not service.is_saving(), timeout=5000)
 
         # Should not be saving after completion
         assert not service.is_saving()
 
     def test_write_metadata_async_no_callbacks(
-        self, service, dummy_tensors, dummy_metadata, test_filepath
+        self, service, dummy_tensors, dummy_metadata, test_filepath, qtbot
     ):
         """Test async operation with no callbacks provided."""
         # Create initial file
@@ -399,9 +380,7 @@ class TestSafetensorsServiceAsync:
         assert result is True
 
         # Wait for completion
-        if service._worker_thread:
-            service._worker_thread.quit()
-            service._worker_thread.wait(5000)
+        qtbot.waitUntil(lambda: not service.is_saving(), timeout=5000)
 
         # Verify metadata was written even without callbacks
         updated_metadata = service.read_metadata(test_filepath)
@@ -480,6 +459,44 @@ class TestSafetensorsServiceHashFunctionality:
         save_file(dummy_tensors, test_filepath, metadata=dummy_metadata)
 
         assert service.calculate_hash(test_filepath, is_cancelled=lambda: True) is None
+
+    def test_cancelling_the_hash_waits_until_it_lets_go_of_the_file(self, service):
+        hashing, let_go = threading.Event(), threading.Event()
+
+        def slow_hash(filepath, progress_callback=None, is_cancelled=None):
+            hashing.set()
+            while not is_cancelled():
+                time.sleep(0.01)
+            time.sleep(0.1)  # finishing the chunk it was reading
+            let_go.set()
+            return None
+
+        service.calculate_hash = slow_hash
+        service.compute_hash_async("model.safetensors")
+        assert hashing.wait(5)
+
+        service.cancel_hash()
+
+        assert let_go.is_set()
+
+    def test_shutdown_waits_for_a_save_in_progress(self, service):
+        writing, written = threading.Event(), threading.Event()
+
+        def slow_write(
+            filepath, metadata, progress_callback=None, source_filepath=None
+        ):
+            writing.set()
+            time.sleep(0.2)
+            written.set()
+            return filepath
+
+        service.write_metadata = slow_write
+        assert service.write_metadata_async("model.safetensors", {"a": "b"})
+        assert writing.wait(5)
+
+        service.shutdown()
+
+        assert written.is_set()
 
     def test_hash_async_runs_off_the_ui_thread(
         self, service, dummy_tensors, dummy_metadata, test_filepath, qtbot
