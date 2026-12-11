@@ -8,16 +8,14 @@ U+FDD0 and U+FDD1 all show as a line break, that an unpaired surrogate is
 dropped, and that a surrogate pair shows as the one character it encodes.
 Every other character shows as it is.
 
-So the box shows the value's shown text, and an edit is spliced into the
-value itself: only the parts of the shown text that changed are replaced,
-and the rest of the value stays exactly as it was.
+So the box shows the value's shown text, and each edit is spliced into the
+value itself where the box's document reports it: only what the edit
+changed is replaced, and the rest of the value stays exactly as it was.
 """
 
 import re
-from bisect import bisect_left, bisect_right
-from collections import Counter
-from difflib import SequenceMatcher
-from typing import Dict, List, Tuple, Union
+from bisect import bisect_right
+from typing import List, Optional, Tuple, Union
 
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QTextCursor
@@ -32,11 +30,8 @@ _BREAKS = frozenset("\r\u2029\ufdd0\ufdd1")
 _SPECIAL = re.compile(
     r"\r\n|[\r\u2029\ufdd0\ufdd1]|[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]"
 )
-# A line with its line break, or the last line without one
-_LINE = re.compile(r"[^\n]*\n|[^\n]+")
-# The most old lines times new lines a stretch with no line unique to both
-# sides is matched over line by line; past it, lines are matched greedily
-MATCH_LIMIT = 10_000
+# A character Qt holds as two UTF-16 units
+_ASTRAL = re.compile("[\U00010000-\U0010ffff]")
 
 
 def value_text(edit: TextBox) -> str:
@@ -124,109 +119,6 @@ def _common_suffix(a: str, b: str, limit: int) -> int:
     return low
 
 
-def _lines(text: str) -> Tuple[List[str], List[int]]:
-    """The lines of text, each with its line break, and where each starts."""
-    lines = _LINE.findall(text)
-    starts = []
-    at = 0
-    for line in lines:
-        starts.append(at)
-        at += len(line)
-    return lines, starts
-
-
-def _increasing(pairs: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
-    """The longest run of pairs, in their order, whose first items increase."""
-    tails: List[int] = []  # index in pairs ending the best run of each length
-    back = [-1] * len(pairs)
-    for n, (old, _) in enumerate(pairs):
-        size = bisect_left(tails, old, key=lambda t: pairs[t][0])
-        back[n] = tails[size - 1] if size else -1
-        if size == len(tails):
-            tails.append(n)
-        else:
-            tails[size] = n
-    run = []
-    n = tails[-1] if tails else -1
-    while n != -1:
-        run.append(pairs[n])
-        n = back[n]
-    return run[::-1]
-
-
-def _unique_anchors(
-    a: List[str], b: List[str], a0: int, a1: int, b0: int, b1: int
-) -> List[Tuple[int, int]]:
-    """Lines that occur once in a[a0:a1] and once in b[b0:b1], as many of
-    them as keep their order on both sides."""
-    count_a = Counter(a[a0:a1])
-    count_b = Counter(b[b0:b1])
-    where_a = {a[i]: i for i in range(a0, a1) if count_a[a[i]] == 1}
-    pairs = [
-        (where_a[b[j]], j)
-        for j in range(b0, b1)
-        if count_b[b[j]] == 1 and b[j] in where_a
-    ]
-    return _increasing(pairs)
-
-
-def _greedy(
-    a: List[str], b: List[str], a0: int, a1: int, b0: int, b1: int
-) -> List[Tuple[int, int]]:
-    """Match each line of a[a0:a1] to the next equal line of b[b0:b1]."""
-    where_b: Dict[str, List[int]] = {}
-    for j in range(b0, b1):
-        where_b.setdefault(b[j], []).append(j)
-    pairs = []
-    next_b = b0
-    for i in range(a0, a1):
-        places = where_b.get(a[i])
-        if places:
-            k = bisect_left(places, next_b)
-            if k < len(places):
-                pairs.append((i, places[k]))
-                next_b = places[k] + 1
-    return pairs
-
-
-def _match_lines(a: List[str], b: List[str]) -> List[Tuple[int, int]]:
-    """Pairs of equal lines of a and b, in order on both sides.
-
-    A patience diff: the common start and end of each stretch match, then
-    lines unique to both sides anchor it and the stretches between anchors
-    are matched the same way. A stretch with no unique line is matched
-    exactly when small, and greedily otherwise, so a line equal on both
-    sides is matched wherever its order allows. It takes about N log N.
-    """
-    pairs: List[Tuple[int, int]] = []
-    stretches = [(0, len(a), 0, len(b))]
-    while stretches:
-        a0, a1, b0, b1 = stretches.pop()
-        while a0 < a1 and b0 < b1 and a[a0] == b[b0]:
-            pairs.append((a0, b0))
-            a0, b0 = a0 + 1, b0 + 1
-        while a0 < a1 and b0 < b1 and a[a1 - 1] == b[b1 - 1]:
-            a1, b1 = a1 - 1, b1 - 1
-            pairs.append((a1, b1))
-        if a0 == a1 or b0 == b1:
-            continue
-        anchors = _unique_anchors(a, b, a0, a1, b0, b1)
-        if anchors:
-            for i, j in anchors:
-                pairs.append((i, j))
-                stretches.append((a0, i, b0, j))
-                a0, b0 = i + 1, j + 1
-            stretches.append((a0, a1, b0, b1))
-        elif (a1 - a0) * (b1 - b0) <= MATCH_LIMIT:
-            matcher = SequenceMatcher(None, a[a0:a1], b[b0:b1], autojunk=False)
-            for i, j, size in matcher.get_matching_blocks():
-                pairs.extend((a0 + i + k, b0 + j + k) for k in range(size))
-        else:
-            pairs.extend(_greedy(a, b, a0, a1, b0, b1))
-    pairs.sort()
-    return pairs
-
-
 def _join(pieces: List[Tuple[bool, str]]) -> str:
     """Join kept and new pieces of the value. A "\\r" must not meet a "\\n"
     it was apart from, or the two would show as one line break: new line
@@ -246,62 +138,120 @@ def _join(pieces: List[Tuple[bool, str]]) -> str:
     return "".join(out)
 
 
-def splice(value: str, before: Shown, after: str) -> str:
-    """The value after the user changed the box from before.text to after.
+def _overlap(a: str, b: str) -> int:
+    """The length of the longest end of a that b starts with."""
+    pattern = b[: len(a)]
+    # For each prefix of pattern, its longest proper prefix that also ends it
+    fall = [0] * len(pattern)
+    k = 0
+    for i in range(1, len(pattern)):
+        while k and pattern[i] != pattern[k]:
+            k = fall[k - 1]
+        if pattern[i] == pattern[k]:
+            k += 1
+        fall[i] = k
+    k = 0
+    for char in a[len(a) - len(pattern) :]:
+        while k and (k == len(pattern) or char != pattern[k]):
+            k = fall[k - 1]
+        if k < len(pattern) and char == pattern[k]:
+            k += 1
+    return k
 
-    Only what changed between the two texts is replaced: the text and the
-    whole lines the two share keep the value's own characters, so even an
-    edit that changes two places at once, such as moving a line by dragging
-    it, leaves what lies between them alone. When a change sits beside a
-    character it repeats, which side it lands on is a guess, as in any
-    text diff.
+
+def _turn(old: str, new: str) -> Optional[int]:
+    """Where old is cut so that new is its two parts swapped, as a block
+    moved unchanged leaves it: new == old[turn:] + old[:turn]. None when
+    new is not old turned."""
+    size = len(old)
+    if size != len(new) or size < 2:
+        return None
+    turn = (old + old).find(new, 1, 2 * size - 1)
+    return None if turn == -1 else turn
+
+
+def splice(value: str, before: Shown, after: str, start: int = 0, end: int = 0) -> str:
+    """The value after an edit changed the box from before.text to after.
+
+    The edit lies between the first start and the last end characters of
+    both texts, which it left alone; the box's document reports where. A
+    block moved unchanged, as a drag or its undo does, keeps every
+    character's form, the block's included: the edit only reordered them.
+    Otherwise what changed is replaced, and the larger of these is kept:
+    what the two texts share at either end of the edit, or what a block
+    that changed on the way passed over (Qt writes a dragged no-break space
+    out as a space). A character typed beside one it repeats lands on the
+    side a text diff would guess.
     """
     old = before.text
-    limit = min(len(old), len(after))
-    start = _common_prefix(old, after, limit)
-    end = _common_suffix(old, after, limit - start)
-    old_lines, old_starts = _lines(old[start : len(old) - end])
-    new_lines, new_starts = _lines(after[start : len(after) - end])
-
-    # Stretches the two texts share: (where in old, where in after, length)
-    shared = [(0, 0, start)]
-    for i, j in _match_lines(old_lines, new_lines):
-        shared.append((start + old_starts[i], start + new_starts[j], len(old_lines[i])))
-    shared.append((len(old) - end, len(after) - end, end))
+    old_mid = old[start : len(old) - end]
+    new_mid = after[start : len(after) - end]
+    if old_mid == new_mid:
+        return value
 
     pieces: List[Tuple[bool, str]] = []
 
     def keep(old_from: int, old_to: int):
         pieces.append((True, value[before.origin(old_from) : before.origin(old_to)]))
 
-    old_at = new_at = 0
-    for old_from, new_from, size in shared:
-        # Between two shared stretches, keep what the changed part's own
-        # start and end still share
-        gap_old = old[old_at:old_from]
-        gap_new = after[new_at:new_from]
-        gap_limit = min(len(gap_old), len(gap_new))
-        head = _common_prefix(gap_old, gap_new, gap_limit)
-        tail = _common_suffix(gap_old, gap_new, gap_limit - head)
-        keep(old_at, old_at + head)
-        pieces.append((False, gap_new[head : len(gap_new) - tail]))
-        keep(old_from - tail, old_from)
-        keep(old_from, old_from + size)
-        old_at, new_at = old_from + size, new_from + size
+    stop = start + len(old_mid)
+    keep(0, start)
+    turn = _turn(old_mid, new_mid)
+    if turn is not None:
+        keep(start + turn, stop)
+        keep(start, start + turn)
+        keep(stop, len(old))
+        return _join(pieces)
+
+    limit = min(len(old_mid), len(new_mid))
+    head = _common_prefix(old_mid, new_mid, limit)
+    tail = _common_suffix(old_mid, new_mid, limit - head)
+    went_after = came_before = 0
+    if head + tail < limit:
+        went_after = _overlap(old_mid, new_mid)
+        came_before = _overlap(old_mid[::-1], new_mid[::-1])
+    if went_after > max(head + tail, came_before):
+        # What the block passed over, then the block
+        keep(stop - went_after, stop)
+        pieces.append((False, new_mid[went_after:]))
+    elif came_before > head + tail:
+        # The block, then what it passed over
+        pieces.append((False, new_mid[: len(new_mid) - came_before]))
+        keep(start, start + came_before)
+    else:
+        keep(start, start + head)
+        pieces.append((False, new_mid[head : len(new_mid) - tail]))
+        keep(stop - tail, stop)
+    keep(stop, len(old))
     return _join(pieces)
+
+
+def _advance(text: str, at: int, units: int) -> int:
+    """Where in text the given UTF-16 units from at end; Qt counts
+    positions in those units, and a character beyond U+FFFF takes two."""
+    stop = min(at + units, len(text))
+    if not _ASTRAL.search(text, at, stop):
+        return stop
+    encoded = text[at:stop].encode("utf-16-le", "surrogatepass")[: 2 * units]
+    return at + len(encoded.decode("utf-16-le", "surrogatepass"))
 
 
 class ExactText:
     """A value shown in a text box, kept exactly outside the user's edits.
 
-    Call value() on every change of the box, so each edit is spliced in on
-    its own.
+    Each edit the box's document reports is spliced into the value as it
+    happens, before the box says its text changed, so value() is current
+    in a textChanged handler.
     """
 
     def __init__(self, edit: TextBox):
         self._edit = edit
         self._value = ""
         self._shown = Shown("")
+        self._showing = False
+        # The document is taken once, for this connection: value_text says
+        # why it is not read on every keystroke
+        edit.document().contentsChange.connect(self._on_change)
 
     def show(self, value: str):
         """Hold value, and show it unless the box shows it already, so the
@@ -311,13 +261,32 @@ class ExactText:
             self._shown = Shown(value)
         if value_text(self._edit) != self._shown.text:
             blocker = QSignalBlocker(self._edit)
-            self._edit.setPlainText(self._shown.text)
-            blocker.unblock()
+            self._showing = True
+            try:
+                self._edit.setPlainText(self._shown.text)
+            finally:
+                self._showing = False
+                blocker.unblock()
 
     def value(self) -> str:
-        """The value, with what the user has typed in the box spliced in."""
-        typed = value_text(self._edit)
-        if typed != self._shown.text:
-            self._value = splice(self._value, self._shown, typed)
-            self._shown = Shown(self._value)
+        """The value, with every edit made in the box spliced in."""
         return self._value
+
+    def _on_change(self, position: int, removed: int, added: int):
+        if self._showing:
+            return
+        after = value_text(self._edit)
+        old = self._shown.text
+        start = _advance(after, 0, position)
+        end = len(after) - _advance(after, start, added)
+        # Qt counts the document's closing paragraph mark in some reports;
+        # if the report does not fit the two texts, the whole text is the
+        # edit's
+        fits = start + end <= min(len(old), len(after))
+        if not fits or (
+            old[:start] != after[:start]
+            or old[len(old) - end :] != after[len(after) - end :]
+        ):
+            start = end = 0
+        self._value = splice(self._value, self._shown, after, start, end)
+        self._shown = Shown(self._value)
