@@ -103,9 +103,15 @@ def test_a_model_file_dropped_on_a_form_field_opens(ui, tmp_path, field):
 
 
 @pytest.mark.parametrize(
-    "name", ["notes.txt", "model.safetensors.bak", "model.ckpt", "safetensors"]
+    "name, onto",
+    [
+        (name, None)
+        for name in ["notes.txt", "model.safetensors.bak", "model.ckpt", "safetensors"]
+    ]
+    # A text field takes text dropped on it, but not another file
+    + [("notes.txt", field) for field in FIELDS],
 )
-def test_a_dropped_file_of_another_name_is_not_accepted(ui, tmp_path, name):
+def test_a_dropped_file_of_another_name_is_not_accepted(ui, tmp_path, name, onto):
     """verifies: FLOW-OPEN-FILE-R11"""
     opened = model(tmp_path, "open.safetensors", "Open")
     ui.open(opened)
@@ -113,7 +119,7 @@ def test_a_dropped_file_of_another_name_is_not_accepted(ui, tmp_path, name):
 
     # A model file under another name, so it would open if accepted
     other = model(tmp_path, name, "Other")
-    assert not ui.drop(other)
+    assert not ui.drop(other, onto=onto)
     ui.wait_until_idle()
 
     assert (window(ui), ui.status_message, ui.recent_files) == before
