@@ -9,8 +9,8 @@ import logging
 from enum import Enum
 from typing import Optional
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QMouseEvent, QPixmap
 from PySide6.QtWidgets import QLabel
 
 logger = logging.getLogger(__name__)
@@ -27,8 +27,10 @@ class ClickableImage(QLabel):
 
     This button allows setting multiple images and switching between them
     programmatically. It does not have any automatic theme detection or
-    dependencies on external services.
+    dependencies on external services. A left click emits clicked.
     """
+
+    clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -128,3 +130,8 @@ class ClickableImage(QLabel):
             return self._light_pixmap
         else:
             return self._dark_pixmap
+
+    def mousePressEvent(self, event: QMouseEvent):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
