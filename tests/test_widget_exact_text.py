@@ -5,8 +5,8 @@ import random
 import time
 
 import pytest
-from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QPlainTextEdit, QTextEdit
+from PySide6.QtGui import QInputMethodEvent, QTextCursor
+from PySide6.QtWidgets import QApplication, QPlainTextEdit, QTextEdit
 
 from metaeditor_safetensors.widgets.exact_text import (
     ExactText,
@@ -215,19 +215,8 @@ def timed_splice(value: str, after: str):
     return result, time.perf_counter() - started
 
 
-def test_moving_a_line_of_a_long_value_keeps_every_other_line_break():
-    """verifies: FLOW-CUSTOM-FIELDS-R17"""
-    lines = [f"line {n}" for n in range(1000)]
-    moved = lines[1:] + lines[:1]
-
-    result, elapsed = timed_splice("\r\n".join(lines), "\n".join(moved))
-
-    assert result == "\r\n".join(lines[1:]) + "\nline 0"
-    assert elapsed < 0.1
-
-
 def test_editing_one_of_many_equal_lines_keeps_the_rest():
-    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    """verifies: FLOW-CUSTOM-FIELDS-R03"""
     lines = ["same"] * 1000
     changed = lines[:500] + ["diff"] + lines[501:]
 
@@ -237,71 +226,453 @@ def test_editing_one_of_many_equal_lines_keeps_the_rest():
     assert elapsed < 0.1
 
 
-def test_moving_a_line_among_equal_lines_keeps_every_other_line_break():
-    """verifies: FLOW-CUSTOM-FIELDS-R17"""
-    lines = ["a"] * 500 + ["b"] * 500
-    moved = lines[1:] + lines[:1]
-
-    result, elapsed = timed_splice("\r\n".join(lines), "\n".join(moved))
-
-    assert result == "\r\n".join(lines[1:]) + "\na"
-    assert elapsed < 0.1
+# -- edits made in a real box ----------------------------------------------
 
 
-def test_moving_lines_into_the_middle_keeps_every_other_line_break():
-    """verifies: FLOW-CUSTOM-FIELDS-R17"""
-    lines = [f"{n}: value" for n in range(1000)]
-    moved = lines[2:500] + lines[:2] + lines[500:]
-    value = "\r\n".join(lines)
-    after = "\n".join(moved)
-
-    result = splice(value, Shown(value), after)
-
-    assert Shown(result).text == after
-    bare = result.replace("\r\n", "").count("\n")
-    assert bare <= 2
+def select(widget, start: int, stop: int) -> QTextCursor:
+    cursor: QTextCursor = widget.textCursor()
+    cursor.setPosition(start)
+    cursor.setPosition(stop, QTextCursor.MoveMode.KeepAnchor)
+    widget.setTextCursor(cursor)
+    return cursor
 
 
-def test_an_edit_in_two_places_keeps_unshown_characters_beside_them():
-    """verifies: FLOW-CUSTOM-FIELDS-R17"""
-    lone = chr(0xD800)
-    value = f"first\r\nmid\r\nkeep{lone}this tail\r\nend"
-    after = "FIRST\nmid\nkeepthis TAIL\nend"
-
-    result = splice(value, Shown(value), after)
-
-    assert result == f"FIRST\r\nmid\r\nkeep{lone}this TAIL\r\nend"
-
-
-def test_moving_a_line_among_a_few_repeated_lines_keeps_their_line_breaks():
-    """verifies: FLOW-CUSTOM-FIELDS-R17"""
-    lines = ["x", "y"] * 6
-    value = "\r\n".join(lines)
-    after = "\n".join(lines[1:] + lines[:1])
-
-    result = splice(value, Shown(value), after)
-
-    assert Shown(result).text == after
-    assert result.replace("\r\n", "").count("\n") <= 1
+def drag(widget, start: int, stop: int, to: int):
+    """What a drop of the text from start to stop at to does: one edit
+    block that removes the text and inserts it as plain text, leaving the
+    cursor after it. Positions are in the box's text before the drag."""
+    cursor = select(widget, start, stop)
+    block = cursor.selection().toPlainText()
+    cursor.beginEditBlock()
+    cursor.removeSelectedText()
+    cursor.setPosition(to if to <= start else to - (stop - start))
+    cursor.insertText(block)
+    widget.setTextCursor(cursor)
+    cursor.endEditBlock()
 
 
-LONE = chr(0xD800)
+@pytest.fixture
+def timed_changes(monkeypatch):
+    """The time ExactText takes for each change the box reports."""
+    times = []
+    report = ExactText._on_change
+
+    def timed(self, *change):
+        started = time.perf_counter()
+        report(self, *change)
+        times.append(time.perf_counter() - started)
+
+    monkeypatch.setattr(ExactText, "_on_change", timed)
+    return times
 
 
 @pytest.mark.parametrize(
-    ("value", "after", "kept"),
+    ("moved", "past"), [(2, 50_000), (200, 1_000), (2_000, 10_000)]
+)
+def test_dragging_lines_past_equal_lines_keeps_every_untouched_break(
+    qtbot, timed_changes, moved, past
+):
+    """verifies: FLOW-CUSTOM-FIELDS-R17, verifies: FLOW-CUSTOM-FIELDS-R18"""
+    widget, text = box_with(qtbot, QTextEdit, "b\r\n" * moved + "a\r\n" * past)
+    timed_changes.clear()
+
+    end = 2 * (moved + past)
+    drag(widget, 0, 2 * moved, end)
+
+    # The drag only reordered the lines: each keeps its own break
+    assert text.value() == "a\r\n" * past + "b\r\n" * moved
+    assert max(timed_changes) < 0.1
+
+
+def test_dragging_a_long_block_back_keeps_both_blocks(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\n" * 2 + "b\r\n" * 200)
+
+    drag(widget, 4, 404, 0)
+
+    assert text.value() == "b\r\n" * 200 + "a\r\n" * 2
+
+
+def test_dragging_a_long_block_on_keeps_both_blocks(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    widget, text = box_with(qtbot, QTextEdit, "b\r\n" * 200 + "a\r\n" * 2)
+
+    drag(widget, 0, 400, 404)
+
+    assert text.value() == "a\r\n" * 2 + "b\r\n" * 200
+
+
+@pytest.mark.parametrize(
+    ("value", "start", "stop", "to", "dragged"),
     [
-        # Lines matched where a stretch starts
-        (f"x\r\ny{LONE}\r\ny\r\na\r", "y\nx\ny\na\nq", f"y\nx\r\ny{LONE}\r\na\rq"),
-        # Lines matched where a stretch ends
-        ("y\r\ny\r\na\r", "\ny\na\ny", "\r\ny\r\na\ry"),
-        # A short stretch of repeated lines, matched exactly
-        ("x\na\r\nx\na\r", "a\nx\na\nq", "a\r\nx\na\rq"),
-        # Only a line unique on both sides anchors a match
-        (f"a{LONE}\na\ny", "y\na\na", f"y\na{LONE}\na"),
-        (f"a\ny\ny{LONE}", "y\ny\na", f"y\ny{LONE}\na"),
+        # A line dragged below an empty line
+        ("text\r\n\r\nmore", 0, 5, 6, "\r\ntext\r\nmore"),
+        # A line dragged below one it starts like
+        ("foo bar\r\nfoo\r\nend", 0, 8, 12, "foo\r\nfoo bar\r\nend"),
+        # Qt reports a span one character wider than the move
+        (
+            "\ud800\u2028\U0001f600\ufdd0wx\r\u2029\U0001f600",
+            1,
+            7,
+            0,
+            "\U0001f600\ufdd0wx\r\ud800\u2028\u2029\U0001f600",
+        ),
+        # Spans that repeat themselves: several swaps show the same text
+        ("Note\r\n\r\nNote\n\nend", 0, 10, 12, "\n\nNote\r\n\r\nNoteend"),
+        ("a\r\n\r\na\n\nb", 0, 4, 6, "\n\na\r\n\r\nab"),
+        # A move that brings a kept return before a kept line feed
+        ("x\ra\ny", 1, 2, 3, "xa\r\n\ny"),
     ],
 )
-def test_matched_lines_keep_their_own_characters(value, after, kept):
+def test_dragging_and_undoing_keep_every_character(
+    qtbot, value, start, stop, to, dragged
+):
+    """verifies: FLOW-CUSTOM-FIELDS-R17, verifies: FLOW-CUSTOM-FIELDS-R18"""
+    widget, text = box_with(qtbot, QTextEdit, value)
+
+    drag(widget, start, stop, to)
+    assert text.value() == dragged
+    widget.undo()
+    assert text.value() == value
+    widget.redo()
+    assert text.value() == dragged
+
+
+def test_a_box_that_already_holds_text_is_held_as_shown(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    widget = QTextEdit()
+    qtbot.addWidget(widget)
+    widget.setPlainText("abc")
+    text = ExactText(widget)
+
+    widget.moveCursor(QTextCursor.MoveOperation.End)
+    widget.insertPlainText("!")
+
+    assert text.value() == "abc!"
+
+
+def test_a_block_that_changes_on_the_way_keeps_what_it_passed(qtbot):
     """verifies: FLOW-CUSTOM-FIELDS-R17"""
-    assert splice(value, Shown(value), after) == kept
+    # Qt writes a dragged no-break space out as a space, so the block is
+    # typed again
+    widget, text = box_with(qtbot, QTextEdit, "x\u00a0y\r\n" + "a\r\n" * 50)
+
+    drag(widget, 0, 4, 104)
+
+    assert text.value() == "a\r\n" * 50 + "x y\n"
+
+
+def test_a_block_that_changes_on_the_way_back_keeps_what_it_passed(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\n" * 50 + "x\u00a0y")
+
+    drag(widget, 100, 103, 0)
+
+    assert text.value() == "x y" + "a\r\n" * 50
+
+
+def test_undo_after_typing_gives_back_the_value(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb")
+
+    widget.moveCursor(QTextCursor.MoveOperation.End)
+    widget.insertPlainText("\nc")
+    drag(widget, 0, 2, 5)
+    widget.undo()
+    assert text.value() == "a\r\nb\nc"
+    widget.undo()
+    assert text.value() == "a\r\nb"
+    widget.redo()
+    widget.redo()
+    assert text.value() == "b\nca\r\n"
+
+
+def test_text_typed_over_a_selection_is_typed_even_when_it_swaps_it(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R19"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb\r\n")
+
+    widget.selectAll()
+    widget.insertPlainText("b\na\n")
+
+    # Only the break the two share at their end is kept
+    assert text.value() == "b\na\r\n"
+
+
+def test_an_edit_after_undoing_a_drag_is_not_taken_for_the_drag(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R19"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb\r\n")
+    drag(widget, 0, 2, 4)
+    widget.undo()
+
+    # What the drag made, typed by hand: Qt counts as many undo steps for
+    # these edits as for the drag
+    for start, stop, typed in ((0, 3, "b"), (1, 1, "a"), (1, 1, "\n")):
+        select(widget, start, stop)
+        widget.insertPlainText(typed)
+
+    assert text.value() == "b\na\r\n"
+
+
+def test_an_edit_after_undoing_that_looks_the_same_is_typed(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17, verifies: FLOW-CUSTOM-FIELDS-R19"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb")
+
+    select(widget, 1, 1)
+    widget.insertPlainText("\n")
+    widget.undo()
+    # Shows as the undone edit did, but the break is typed after the kept one
+    select(widget, 2, 2)
+    widget.insertPlainText("\n")
+
+    assert text.value() == "a\r\n\nb"
+
+
+def test_undo_to_a_step_from_before_the_box_was_held(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    widget = QTextEdit()
+    qtbot.addWidget(widget)
+    widget.setPlainText("a")
+    widget.moveCursor(QTextCursor.MoveOperation.End)
+    widget.insertPlainText("b")
+    text = ExactText(widget)
+
+    widget.undo()
+
+    assert text.value() == "a"
+
+
+def test_text_set_outside_show_is_held_and_starts_the_steps(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb")
+    select(widget, 0, 1)
+    widget.insertPlainText("A")
+
+    widget.setPlainText("A\nb")
+    assert text.value() == "A\nb"
+    widget.moveCursor(QTextCursor.MoveOperation.End)
+    widget.insertPlainText("!")
+    widget.undo()
+    assert text.value() == "A\nb"
+
+
+def test_a_box_without_undo_holds_each_edit(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb")
+    widget.setUndoRedoEnabled(False)
+
+    for start, typed in ((1, "\n"), (3, "\n"), (0, "x")):
+        select(widget, start, start)
+        widget.insertPlainText(typed)
+
+    assert text.value() == "xa\n\r\n\nb"
+
+
+def test_a_break_typed_beside_an_equal_break_lands_where_typed(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17, verifies: FLOW-CUSTOM-FIELDS-R19"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\na")
+
+    select(widget, 1, 1)
+    widget.insertPlainText("\n")
+
+    assert text.value() == "a\n\r\na"
+
+
+def test_edits_in_two_places_keep_unshown_characters_beside_them(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    lone = chr(0xD800)
+    widget, text = box_with(
+        qtbot, QTextEdit, f"first\r\nmid\r\nkeep{lone}this tail\r\nend"
+    )
+
+    select(widget, 0, 5)
+    widget.insertPlainText("FIRST")
+    select(widget, 19, 23)
+    widget.insertPlainText("TAIL")
+
+    assert text.value() == f"FIRST\r\nmid\r\nkeep{lone}this TAIL\r\nend"
+
+
+def test_select_all_and_type_replaces_the_value(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb")
+
+    widget.selectAll()
+    widget.insertPlainText("new\ntext")
+
+    assert text.value() == "new\ntext"
+
+
+@pytest.mark.parametrize("box", [QTextEdit, QPlainTextEdit])
+def test_cut_and_paste_keep_what_they_do_not_cover(qtbot, box):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    widget, text = box_with(qtbot, box, "a\r\nb\r\nc\r\nd")
+    try:
+        select(widget, 2, 4)
+        widget.cut()
+        assert text.value() == "a\r\nc\r\nd"
+        select(widget, 5, 5)
+        widget.paste()
+        assert text.value() == "a\r\nc\r\ndb\n"
+    finally:
+        # The process crashes on exit while the clipboard holds data
+        QApplication.clipboard().clear()
+
+
+def test_pasting_over_a_break_keeps_the_break_after_it(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    # Qt reports this paste as covering the untouched break after it too
+    widget, text = box_with(qtbot, QTextEdit, "\r\n\u2029")
+    try:
+        QApplication.clipboard().setText("\U0001f600\U0001f600")
+        select(widget, 0, 1)
+        widget.paste()
+        assert text.value() == "\U0001f600\U0001f600\u2029"
+    finally:
+        QApplication.clipboard().clear()
+
+
+def test_undo_and_redo_keep_what_they_do_not_cover(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb\r\nc")
+
+    select(widget, 2, 3)
+    widget.insertPlainText("B")
+    widget.undo()
+    assert text.value() == "a\r\nb\r\nc"
+    widget.redo()
+    assert text.value() == "a\r\nB\r\nc"
+
+
+def test_input_method_text_is_held_once_committed(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R03, verifies: FLOW-CUSTOM-FIELDS-R17"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb")
+    select(widget, 1, 1)
+
+    composing = QInputMethodEvent("ka", [])
+    QApplication.sendEvent(widget, composing)
+    assert text.value() == "a\r\nb"
+
+    committed = QInputMethodEvent()
+    committed.setCommitString("\u304b")
+    QApplication.sendEvent(widget, committed)
+    assert text.value() == "a\u304b\r\nb"
+
+
+def test_value_is_current_when_the_box_says_it_changed(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb")
+    seen = []
+    widget.textChanged.connect(lambda: seen.append(text.value()))
+
+    widget.moveCursor(QTextCursor.MoveOperation.End)
+    widget.insertPlainText("!")
+
+    assert seen == ["a\r\nb!"]
+
+
+def test_a_character_beyond_the_basic_plane_counts_once(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    widget, text = box_with(qtbot, QTextEdit, "\U0001f600\r\nb")
+
+    # Qt counts the emoji as two positions
+    select(widget, 2, 2)
+    widget.insertPlainText("\n")
+
+    assert text.value() == "\U0001f600\n\r\nb"
+
+
+def identity_runs(tokens):
+    """The runs of untouched characters that were neighbours in the value,
+    as it holds them. Where an edit brought two apart, the value may add a
+    line feed between them to keep two breaks two (R18)."""
+    runs, run, last = [], [], None
+    for held, origin in tokens:
+        if origin is None or (last is not None and origin != last + 1):
+            if run:
+                runs.append("".join(run))
+            run = []
+        if origin is not None:
+            run.append(held)
+        last = origin
+    if run:
+        runs.append("".join(run))
+    return runs
+
+
+def test_random_edit_sequences_keep_every_untouched_character(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R03, verifies: FLOW-CUSTOM-FIELDS-R17, verifies: FLOW-CUSTOM-FIELDS-R18"""
+    pieces = ["w", "x", "\r\n", "\r", "\n", "\u2029", "\u00a0", "\ud83d\ude00"]
+    typed = ["t", "\n", "\u00a0"]
+    rng = random.Random(83)
+    widget = QTextEdit()
+    qtbot.addWidget(widget)
+    text = ExactText(widget)
+    for _ in range(150):
+        value = "".join(rng.choice(pieces) for _ in range(rng.randrange(4, 24)))
+        text.show(value)
+        # Each character the box shows, with what the value holds for it
+        # and where it was in the value, or None once an edit touched it
+        tokens = [(held, i) for i, held in enumerate(exact_text_tokens(value))]
+        for _ in range(rng.randrange(1, 5)):
+            shown = "".join(Shown(held).text for held, _ in tokens)
+            units = [len(c.encode("utf-16-le")) // 2 for c in shown]
+            start = rng.randrange(len(shown) + 1)
+            stop = rng.randrange(start, len(shown) + 1)
+            at = lambda i: sum(units[:i])  # noqa: E731
+            if stop > start and rng.random() < 0.4:
+                to = rng.choice(
+                    [i for i in range(len(shown) + 1) if not start < i < stop]
+                )
+                drag(widget, at(start), at(stop), at(to))
+                where = to if to <= start else to - (stop - start)
+                tokens = moved_tokens(tokens, shown, start, stop, where)
+            else:
+                insert = "".join(rng.choice(typed) for _ in range(rng.randrange(3)))
+                select(widget, at(start), at(stop))
+                widget.insertPlainText(insert)
+                tokens = tokens[:start] + [(t, None) for t in insert] + tokens[stop:]
+
+            held = text.value()
+            assert Shown(held).text == value_text(widget)
+            at_ = 0
+            for run in identity_runs(tokens):
+                found = held.find(run, at_)
+                assert found != -1, (
+                    ascii(value),
+                    ascii(held),
+                    ascii(run),
+                    ascii(tokens),
+                )
+                at_ = found + len(run)
+
+
+def moved_tokens(tokens, shown: str, start: int, stop: int, where: int):
+    """The tokens after the block from start to stop moved to where. A
+    block that moves unchanged keeps what each character holds; when Qt
+    changes it on the way, or when another reordering shows the same text,
+    which characters are which cannot be told, so the whole span counts
+    as typed."""
+    block = tokens[start:stop]
+    rest = tokens[:start] + tokens[stop:]
+    moved = rest[:where] + block + rest[where:]
+    low, high = min(start, where), max(stop, where + stop - start)
+    old = shown[low:high]
+    new = "".join(Shown(held).text for held, _ in moved[low:high])
+    changes = any(c in shown[start:stop] for c in "\u00a0\u2028")
+    if (
+        changes
+        or old == new
+        or (old + old).find(new, 1)
+        != (stop - start if where > start else len(old) - (stop - start))
+    ):
+        return moved[:low] + [(t, None) for t in new] + moved[high:]
+    return moved
+
+
+def exact_text_tokens(value: str):
+    """What the value holds for each character the box shows; a dropped
+    character goes with the one before it."""
+    shown = Shown(value)
+    return [
+        value[shown.origin(i) : shown.origin(i + 1)] for i in range(len(shown.text))
+    ]
