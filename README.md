@@ -30,12 +30,12 @@
 | metaeditor\_safetensors/widgets/clickable\_image.py           |       63 |        5 |     92% |   103-108 |
 | metaeditor\_safetensors/widgets/collapsible\_section.py       |      163 |       14 |     91% |81, 115-116, 165-169, 231-234, 265, 268 |
 | metaeditor\_safetensors/widgets/custom\_fields\_list.py       |      167 |        3 |     98% |   237-239 |
-| metaeditor\_safetensors/widgets/exact\_text.py                |      200 |        0 |    100% |           |
+| metaeditor\_safetensors/widgets/exact\_text.py                |      199 |        0 |    100% |           |
 | metaeditor\_safetensors/widgets/image\_widget.py              |       99 |       13 |     87% |53, 89, 116-122, 139-146, 149 |
 | metaeditor\_safetensors/widgets/optional\_date\_time\_edit.py |       18 |        2 |     89% |     29-30 |
 | metaeditor\_safetensors/widgets/status\_widget.py             |      113 |       15 |     87% |16, 166-172, 176-183, 187-189, 193-194, 199 |
 | metaeditor\_safetensors/widgets/vertical\_scroll\_area.py     |       17 |        1 |     94% |        22 |
-| **TOTAL**                                                     | **3596** |  **191** | **95%** |           |
+| **TOTAL**                                                     | **3595** |  **191** | **95%** |           |
 
 
 ## Setup coverage badge
