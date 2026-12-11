@@ -34,18 +34,24 @@ _SPECIAL = re.compile(
 _ASTRAL = re.compile("[\U00010000-\U0010ffff]")
 
 
-def value_text(edit: TextBox) -> str:
-    """The text a box shows, with each line break as "\\n".
+def _box_text(cursor: QTextCursor) -> str:
+    """The text of the document cursor is in, with each line break as "\\n".
 
     The raw text keeps a no-break space and a line separator that
     toPlainText would change; only Qt's paragraph mark is a line break.
-    It is read through a cursor, not the box's document: with the form's
+    """
+    cursor.select(QTextCursor.SelectionType.Document)
+    return cursor.selectedText().replace(PARAGRAPH_SEPARATOR, "\n")
+
+
+def value_text(edit: TextBox) -> str:
+    """The text a box shows, with each line break as "\\n".
+
+    It is read through the box's cursor, not its document: with the form's
     boxes read on every keystroke, taking the document from Python crashed
     the test run on Windows (PySide6 6.12).
     """
-    cursor = edit.textCursor()
-    cursor.select(QTextCursor.SelectionType.Document)
-    return cursor.selectedText().replace(PARAGRAPH_SEPARATOR, "\n")
+    return _box_text(edit.textCursor())
 
 
 class Shown:
@@ -313,9 +319,7 @@ class ExactText:
             return
         # Read through a cursor of its own: while setPlainText reports, the
         # box's cursor still finds the text empty
-        cursor = QTextCursor(self._document)
-        cursor.select(QTextCursor.SelectionType.Document)
-        after = cursor.selectedText().replace(PARAGRAPH_SEPARATOR, "\n")
+        after = _box_text(QTextCursor(self._document))
         steps = self._document.availableUndoSteps()
         new_step, self._step_added = self._step_added, False
         held = self._steps.get(steps)

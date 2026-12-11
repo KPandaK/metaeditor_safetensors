@@ -56,6 +56,17 @@ def test_shown_is_what_the_box_shows(qtbot, box, special, shows):
     assert Shown(value).text == f"a{shows}b\u00a0c\td"
 
 
+@pytest.mark.parametrize("box", [QTextEdit, QPlainTextEdit])
+def test_the_slot_and_value_text_read_the_box_the_same_way(qtbot, box):
+    """verifies: FLOW-CUSTOM-FIELDS-R03"""
+    widget, text = box_with(qtbot, box, "")
+    widget.insertPlainText("a\u2029b\u00a0c\u2028d")
+
+    # The slot read the typed text; value_text reads it again
+    assert value_text(widget) == "a\nb\u00a0c\u2028d"
+    assert text.value() == value_text(widget)
+
+
 @pytest.mark.parametrize("special", [special for special, _ in SPECIAL])
 def test_no_edit_keeps_the_value(special):
     """verifies: FLOW-CUSTOM-FIELDS-R03"""
