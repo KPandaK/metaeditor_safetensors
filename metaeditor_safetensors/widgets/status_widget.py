@@ -1,4 +1,4 @@
-from typing import Union
+from typing import Optional, Union
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
@@ -62,7 +62,7 @@ class StatusWidget(QToolButton):
         # Connect click signal
         self.clicked.connect(self._handle_click)
 
-    def on_compliance_changed(self, result: ComplianceResult):
+    def on_compliance_changed(self, result: Optional[ComplianceResult]):
         self._compliance_result = result
         self._update_display()
 
