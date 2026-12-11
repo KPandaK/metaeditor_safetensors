@@ -2,14 +2,8 @@ import functools
 import logging
 from typing import Callable, List, Optional
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import (
-    QAction,
-    QDragEnterEvent,
-    QDragMoveEvent,
-    QDropEvent,
-    QIcon,
-)
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtGui import QAction, QDropEvent, QIcon
 from PySide6.QtWidgets import QLabel, QMainWindow, QPushButton, QWidget
 
 from ..layouts.main_ui_layout import Ui_EditorPanel
@@ -79,8 +73,12 @@ class MainView(QMainWindow):
 
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
 
-        # Enable drag and drop
+        # Files dropped anywhere on the window go to eventFilter
         self.setAcceptDrops(True)
+        self.winId()  # creates the window, so its drags can be watched
+        window = self.windowHandle()
+        if window is not None:
+            window.installEventFilter(self)
 
     def _setup_status_bar(self):
         self.set_hash_button = QPushButton("Set Hash")
@@ -271,37 +269,28 @@ class MainView(QMainWindow):
         self.ui.custom_fields.setEnabled(enabled)
         self.raw_metadata_action.setEnabled(enabled)
 
-    def _is_valid_safetensors_file(self, urls):
-        for url in urls:
-            if url.isLocalFile():
-                file_path = url.toLocalFile()
-                if file_path.lower().endswith(".safetensors"):
-                    return file_path
-        return None
-
-    def dragEnterEvent(self, event: QDragEnterEvent):
-        if event.mimeData().hasUrls():
-            if self._is_valid_safetensors_file(event.mimeData().urls()):
-                event.acceptProposedAction()
-                return
-        event.ignore()
-
-    def dragMoveEvent(self, event: QDragMoveEvent):
-        if event.mimeData().hasUrls():
-            if self._is_valid_safetensors_file(event.mimeData().urls()):
-                event.acceptProposedAction()
-                return
-        event.ignore()
-
-    def dropEvent(self, event: QDropEvent):
-        if event.mimeData().hasUrls():
-            file_path = self._is_valid_safetensors_file(event.mimeData().urls())
-            if file_path:
-                # Emit signal with the first valid .safetensors file
-                self.file_dropped.emit(file_path)
-                event.acceptProposedAction()
-                return
-        event.ignore()
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        # The window decides on a dragged file before the widget under it
+        # does, which as a text field would take the file's path as text.
+        # Drag enter and move events are drop events too.
+        if watched is self.windowHandle() and isinstance(event, QDropEvent):
+            files = [
+                url.toLocalFile()
+                for url in event.mimeData().urls()
+                if url.isLocalFile()
+            ]
+            if files:
+                model_file = next(
+                    (f for f in files if f.lower().endswith(".safetensors")), None
+                )
+                if model_file is None:
+                    event.ignore()
+                else:
+                    event.acceptProposedAction()
+                    if event.type() == QEvent.Type.Drop:
+                        self.file_dropped.emit(model_file)
+                return True
+        return super().eventFilter(watched, event)
 
     def closeEvent(self, event):
         if self._close_guard is not None and not self._close_guard():
