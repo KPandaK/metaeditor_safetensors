@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from metaeditor_safetensors.app import App, build_app
+from metaeditor_safetensors.views.raw_metadata_dialog import RawMetadataDialog
 from metaeditor_safetensors.views.settings_dialog import SettingsDialog
 from metaeditor_safetensors.views.thumbnail_dialog import ThumbnailDialog
 from metaeditor_safetensors.widgets.collapsible_section import CollapsibleSection
@@ -66,8 +67,10 @@ class UiDriver:
         self._size_answer = "cancel"
         # What the thumbnail held when the size offer was shown, if it was.
         self.thumbnail_when_offered: Optional[str] = None
-        # The one place the app asks about unsaved changes.
+        # The one place the app asks about unsaved changes in the metadata.
         self.app.controller._ask_unsaved_changes = self._ask  # type: ignore[method-assign]
+        # The one place the raw metadata view asks about discarding edits.
+        self.app.controller._ask_discard_raw_edits = self._ask_discard  # type: ignore[method-assign]
         self.view.resize(*size)
         self.view.show()
         QTest.qWaitForWindowExposed(self.view)
@@ -173,6 +176,20 @@ class UiDriver:
         fields = self._custom_fields
         return fields.new_key_edit.text(), value_text(fields.new_value_edit)
 
+    @property
+    def raw_metadata_shown(self) -> bool:
+        return self._raw_metadata_view() is not None
+
+    @property
+    def raw_metadata_text(self) -> str:
+        return self._raw_view.text()
+
+    @property
+    def raw_metadata_error(self) -> Optional[str]:
+        """The message the raw metadata view shows, or None."""
+        label = self._raw_view.error_label
+        return label.text() if label.isVisible() else None
+
     def text_of(self, name: str) -> str:
         widget = self.field(name)
         if isinstance(widget, (QTextEdit, QPlainTextEdit)):
@@ -231,6 +248,11 @@ class UiDriver:
     def press(self, shortcut: str):
         """Press a shortcut such as "Ctrl+S" in the main window."""
         sequence = QKeySequence(shortcut)[0]  # type: ignore[index]
+        if QApplication.activeWindow() is None:
+            # Offscreen, closing a dialog leaves no window active, where the
+            # system would activate the main window again
+            self.view.activateWindow()
+            QTest.qWaitForWindowActive(self.view)
         QTest.keyClick(self.view, sequence.key(), sequence.keyboardModifiers())
         self.wait_until_idle()
 
@@ -307,6 +329,35 @@ class UiDriver:
     def remove_custom_field(self, key: str):
         row = self._custom_row(key)
         QTest.mouseClick(row.remove_button, Qt.MouseButton.LeftButton)
+        self.wait_until_settled()
+
+    def press_key_in(self, name: str, key: Qt.Key):
+        """Click into a form field and press a key, delivered to the main
+        window as the system delivers it, so a modal window blocks it."""
+        widget = self.field(name)
+        window = self.view.windowHandle()
+        QTest.mouseClick(
+            window,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            widget.mapTo(self.view, widget.rect().center()),
+        )
+        QTest.keyClick(window, key)
+
+    def edit_raw_metadata(self, text: str):
+        """Replace the raw metadata view's text, as select all and paste do."""
+        editor = self._raw_view.editor
+        editor.setFocus()
+        editor.selectAll()
+        editor.insertPlainText(text)
+
+    def apply_raw_metadata(self):
+        QTest.mouseClick(self._raw_view.apply_button, Qt.MouseButton.LeftButton)
+        self.wait_until_settled()
+
+    def close_raw_metadata(self):
+        """Close the raw metadata view with Escape, as without applying."""
+        QTest.keyClick(self._raw_view.editor, Qt.Key.Key_Escape)
         self.wait_until_settled()
 
     def click_clear_thumbnail(self):
@@ -420,7 +471,9 @@ class UiDriver:
         self.wait_until_settled()
 
     def answer_prompts(self, answer: str):
-        """Answer every later unsaved-changes prompt with save, discard or cancel."""
+        """Answer every later prompt with save, discard or cancel: the
+        unsaved-changes prompt, and the raw metadata view's discard prompt
+        (cancel goes back to the view)."""
         self._answer = ANSWERS[answer]
 
     def close_window(self):
@@ -476,19 +529,27 @@ class UiDriver:
         raise AssertionError("the window was still changing after %d ms" % timeout_ms)
 
     def screenshot(self, name: str, area: Optional[QRect] = None) -> Optional[Path]:
-        """Save the window, or one area of it, as UI_SHOTS/<name>.png when
-        UI_SHOTS is set."""
+        """Save the window, one area of it, or the raw metadata view while it
+        shows, as UI_SHOTS/<name>.png when UI_SHOTS is set."""
         folder = os.environ.get("UI_SHOTS")
         if not folder:
             return None
         path = Path(folder) / f"{name}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.view.grab(area or self.view.rect()).save(str(path))
+        raw = self._raw_metadata_view()
+        if raw is not None:
+            raw.grab().save(str(path))
+        else:
+            self.view.grab(area or self.view.rect()).save(str(path))
         return path
 
     def shutdown(self):
-        # Leave without the unsaved-changes prompt a scenario may leave
-        # pending, or a refused custom-field key that would stop the close
+        # Leave without the prompts a scenario may leave pending, or a
+        # refused custom-field key that would stop the close
+        self._answer = QMessageBox.StandardButton.Discard
+        view = self._raw_metadata_view()
+        if view is not None:
+            view.reject()
         self._custom_fields.clear()
         self.app.model.load_data({})
         self.view.close()
@@ -498,6 +559,22 @@ class UiDriver:
     def _custom_fields(self) -> CustomFieldsList:
         fields: CustomFieldsList = self.view.ui.custom_fields
         return fields
+
+    def _raw_metadata_view(self) -> Optional[RawMetadataDialog]:
+        return next(
+            (
+                view
+                for view in self.view.findChildren(RawMetadataDialog)
+                if view.isVisible()
+            ),
+            None,
+        )
+
+    @property
+    def _raw_view(self) -> RawMetadataDialog:
+        view = self._raw_metadata_view()
+        assert view is not None, "the raw metadata view is not open"
+        return view
 
     def _custom_row(self, key: str):
         row = self._custom_fields.row_for(key)
@@ -562,6 +639,10 @@ class UiDriver:
     def _ask(self) -> QMessageBox.StandardButton:
         self.prompts.append("unsaved changes")
         return self._answer
+
+    def _ask_discard(self, dialog) -> bool:
+        self.prompts.append("discard raw edits")
+        return self._answer == QMessageBox.StandardButton.Discard
 
 
 def _label(action: QAction) -> str:
