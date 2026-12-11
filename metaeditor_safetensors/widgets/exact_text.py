@@ -16,8 +16,7 @@ and the rest of the value stays exactly as it was.
 import re
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from difflib import SequenceMatcher
-from typing import Dict, List, Tuple, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtWidgets import QPlainTextEdit, QTextEdit
@@ -33,9 +32,9 @@ _SPECIAL = re.compile(
 )
 # A line with its line break, or the last line without one
 _LINE = re.compile(r"[^\n]*\n|[^\n]+")
-# The most old lines times new lines a stretch with no line unique to both
-# sides is matched over line by line; past it, lines are matched greedily
-MATCH_LIMIT = 10_000
+# The most steps the fewest-edits match of a stretch with no line unique to
+# both sides may take, about 15 ms; past it, its lines are matched greedily
+EDIT_LIMIT = 50_000
 
 
 def value_text(edit: TextBox) -> str:
@@ -164,6 +163,67 @@ def _unique_anchors(
     return _increasing(pairs)
 
 
+def _fewest_edits(
+    a: List[str], b: List[str], a0: int, a1: int, b0: int, b1: int
+) -> Optional[List[Tuple[int, int]]]:
+    """Pairs of equal lines of a[a0:a1] and b[b0:b1] that leave the fewest
+    lines to add and remove (Myers' diff), or None past EDIT_LIMIT steps.
+
+    Its cost grows with the lines the user changed, not the lines repeated,
+    so a moved block keeps every line it passes over.
+    """
+    n, m = a1 - a0, b1 - b0
+    # For each diagonal k = x - y, the furthest x reached with d edits
+    reach: Dict[int, int] = {1: 0}
+    trace: List[Dict[int, int]] = []
+    steps = 0
+    for d in range(n + m + 1):
+        before, reach = reach, {}
+        for k in range(-d, d + 1, 2):
+            if k == -d or (k != d and before[k - 1] < before[k + 1]):
+                x = before[k + 1]
+            else:
+                x = before[k - 1] + 1
+            y = x - k
+            steps += 1
+            while x < n and y < m and a[a0 + x] == b[b0 + y]:
+                x, y = x + 1, y + 1
+                steps += 1
+            reach[k] = x
+            if x >= n and y >= m:
+                trace.append(reach)
+                return _edit_pairs(trace, n, m, a0, b0)
+        trace.append(reach)
+        if steps > EDIT_LIMIT:
+            return None
+    return None
+
+
+def _edit_pairs(
+    trace: List[Dict[int, int]], x: int, y: int, a0: int, b0: int
+) -> List[Tuple[int, int]]:
+    """Walk the fewest-edits trace back from its end, collecting the pairs
+    of equal lines it passed along."""
+    pairs = []
+    for d in range(len(trace) - 1, 0, -1):
+        before = trace[d - 1]
+        k = x - y
+        if k == -d or (k != d and before[k - 1] < before[k + 1]):
+            k_from = k + 1
+        else:
+            k_from = k - 1
+        x_from = before[k_from]
+        y_from = x_from - k_from
+        while x > x_from and y > y_from:
+            x, y = x - 1, y - 1
+            pairs.append((a0 + x, b0 + y))
+        x, y = x_from, y_from
+    while x > 0 and y > 0:
+        x, y = x - 1, y - 1
+        pairs.append((a0 + x, b0 + y))
+    return pairs
+
+
 def _greedy(
     a: List[str], b: List[str], a0: int, a1: int, b0: int, b1: int
 ) -> List[Tuple[int, int]]:
@@ -188,9 +248,11 @@ def _match_lines(a: List[str], b: List[str]) -> List[Tuple[int, int]]:
 
     A patience diff: the common start and end of each stretch match, then
     lines unique to both sides anchor it and the stretches between anchors
-    are matched the same way. A stretch with no unique line is matched
-    exactly when small, and greedily otherwise, so a line equal on both
-    sides is matched wherever its order allows. It takes about N log N.
+    are matched the same way. A stretch with no unique line is matched by
+    the fewest edits, which costs about its length times the lines changed,
+    so a moved line keeps every line it passes over. Only when that passes
+    EDIT_LIMIT, as when most of a long value is replaced, is the stretch
+    matched greedily, which can leave equal lines unmatched.
     """
     pairs: List[Tuple[int, int]] = []
     stretches = [(0, len(a), 0, len(b))]
@@ -211,12 +273,11 @@ def _match_lines(a: List[str], b: List[str]) -> List[Tuple[int, int]]:
                 stretches.append((a0, i, b0, j))
                 a0, b0 = i + 1, j + 1
             stretches.append((a0, a1, b0, b1))
-        elif (a1 - a0) * (b1 - b0) <= MATCH_LIMIT:
-            matcher = SequenceMatcher(None, a[a0:a1], b[b0:b1], autojunk=False)
-            for i, j, size in matcher.get_matching_blocks():
-                pairs.extend((a0 + i + k, b0 + j + k) for k in range(size))
         else:
-            pairs.extend(_greedy(a, b, a0, a1, b0, b1))
+            fewest = _fewest_edits(a, b, a0, a1, b0, b1)
+            if fewest is None:
+                fewest = _greedy(a, b, a0, a1, b0, b1)
+            pairs.extend(fewest)
     pairs.sort()
     return pairs
 

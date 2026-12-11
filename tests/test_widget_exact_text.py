@@ -285,6 +285,27 @@ def test_moving_a_line_among_a_few_repeated_lines_keeps_their_line_breaks():
     assert result.replace("\r\n", "").count("\n") <= 1
 
 
+@pytest.mark.parametrize(
+    "rest",
+    [
+        ["a"] * 99,
+        ["a"] * 1000,
+        # Alternating blocks of repeated lines
+        (["a"] * 3 + ["c"] * 3) * 20,
+    ],
+    ids=["99 equal", "1000 equal", "alternating blocks"],
+)
+def test_dragging_equal_lines_past_repeated_lines_keeps_their_line_breaks(rest):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    lines = ["b", "b"] + rest
+    moved = rest + ["b", "b"]
+
+    result, elapsed = timed_splice("\r\n".join(lines), "\n".join(moved))
+
+    assert result == "\r\n".join(rest) + "\nb\nb"
+    assert elapsed < 0.1
+
+
 LONE = chr(0xD800)
 
 
