@@ -516,7 +516,7 @@ def test_preparing_runs_in_the_background_and_says_so(app, qtbot, make_file, moc
     assert prepare.thread != threading.get_ident()
     assert status(app) == "Preparing the thumbnail..."
     prepare.release.set()
-    qtbot.waitUntil(lambda: app._thumbnail_worker is None, timeout=5000)
+    qtbot.waitUntil(lambda: not app._thumbnail_runner.is_running(), timeout=5000)
     assert app._model.get_value("modelspec.thumbnail", None) == tiny_thumbnail()[1]
 
 
@@ -539,7 +539,7 @@ def test_downscaling_runs_in_the_background_and_says_so(app, qtbot, make_file, m
     assert downscale.thread not in (None, threading.get_ident())
     assert status(app) == "Downscaling the thumbnail..."
     downscale.release.set()
-    qtbot.waitUntil(lambda: app._thumbnail_worker is None, timeout=5000)
+    qtbot.waitUntil(lambda: not app._thumbnail_runner.is_running(), timeout=5000)
     assert app._model.get_value("modelspec.thumbnail", None) == data_uri
 
 
@@ -553,7 +553,7 @@ def test_an_image_prepared_while_a_save_runs_gets_no_offer_and_is_not_set(
     prepare = pick_slowly(app, mocker, limit=10)  # over the limit
     mocker.patch.object(app._safetensor_service, "is_saving", return_value=True)
     prepare.release.set()
-    qtbot.waitUntil(lambda: app._thumbnail_worker is None, timeout=5000)
+    qtbot.waitUntil(lambda: not app._thumbnail_runner.is_running(), timeout=5000)
 
     ask.assert_not_called()
     assert app._model.get_value("modelspec.thumbnail", None) is None
@@ -575,7 +575,7 @@ def test_an_image_is_not_set_if_a_save_ran_while_it_was_prepared(
     save_and_wait(app, qtbot, app._save_current_file)
     assert file_metadata(path)["modelspec.title"] == "Edited"
     prepare.release.set()
-    qtbot.waitUntil(lambda: app._thumbnail_worker is None, timeout=5000)
+    qtbot.waitUntil(lambda: not app._thumbnail_runner.is_running(), timeout=5000)
 
     assert app._model.get_value("modelspec.thumbnail", None) is None
     assert "a save started" in status(app)
@@ -595,10 +595,11 @@ def test_opening_another_file_drops_the_thumbnail_being_prepared_at_once(
     open_and_check(app, qtbot, second)
     took = time.monotonic() - began
     prepare.release.set()
-    qtbot.waitUntil(lambda: not app._abandoned_thumbnail_workers, timeout=5000)
+    # The abandoned work's thread ends once its step returns
+    qtbot.waitUntil(lambda: not app._thumbnail_runner._runs, timeout=5000)
 
     assert took < 2, "opening waited for the thumbnail being prepared"
-    assert app._thumbnail_worker is None
+    assert not app._thumbnail_runner.is_running()
     assert app._model.get_value("modelspec.thumbnail", None) is None
     assert not app._model.is_dirty()
 
@@ -613,7 +614,7 @@ def test_an_image_exactly_at_the_limit_is_set_without_asking(
 
     prepare = pick_slowly(app, mocker, limit=len(data_uri), result=(image, data_uri))
     prepare.release.set()
-    qtbot.waitUntil(lambda: app._thumbnail_worker is None, timeout=5000)
+    qtbot.waitUntil(lambda: not app._thumbnail_runner.is_running(), timeout=5000)
 
     ask.assert_not_called()
     assert app._model.get_value("modelspec.thumbnail", None) == data_uri
@@ -639,7 +640,7 @@ def test_a_downscaled_image_is_not_set_if_a_save_ran_while_it_shrank(
     save_and_wait(app, qtbot, app._save_current_file)
     assert file_metadata(path)["modelspec.title"] == "Edited"
     downscale.release.set()
-    qtbot.waitUntil(lambda: app._thumbnail_worker is None, timeout=5000)
+    qtbot.waitUntil(lambda: not app._thumbnail_runner.is_running(), timeout=5000)
 
     assert app._model.get_value("modelspec.thumbnail", None) is None
     assert "a save started" in status(app)
