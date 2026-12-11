@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -458,6 +459,44 @@ class TestSafetensorsServiceHashFunctionality:
         save_file(dummy_tensors, test_filepath, metadata=dummy_metadata)
 
         assert service.calculate_hash(test_filepath, is_cancelled=lambda: True) is None
+
+    def test_cancelling_the_hash_waits_until_it_lets_go_of_the_file(self, service):
+        hashing, let_go = threading.Event(), threading.Event()
+
+        def slow_hash(filepath, progress_callback=None, is_cancelled=None):
+            hashing.set()
+            while not is_cancelled():
+                time.sleep(0.01)
+            time.sleep(0.1)  # finishing the chunk it was reading
+            let_go.set()
+            return None
+
+        service.calculate_hash = slow_hash
+        service.compute_hash_async("model.safetensors")
+        assert hashing.wait(5)
+
+        service.cancel_hash()
+
+        assert let_go.is_set()
+
+    def test_shutdown_waits_for_a_save_in_progress(self, service):
+        writing, written = threading.Event(), threading.Event()
+
+        def slow_write(
+            filepath, metadata, progress_callback=None, source_filepath=None
+        ):
+            writing.set()
+            time.sleep(0.2)
+            written.set()
+            return filepath
+
+        service.write_metadata = slow_write
+        assert service.write_metadata_async("model.safetensors", {"a": "b"})
+        assert writing.wait(5)
+
+        service.shutdown()
+
+        assert written.is_set()
 
     def test_hash_async_runs_off_the_ui_thread(
         self, service, dummy_tensors, dummy_metadata, test_filepath, qtbot

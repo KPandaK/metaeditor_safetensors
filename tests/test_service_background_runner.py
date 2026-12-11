@@ -127,10 +127,27 @@ def test_an_abandoned_run_that_returns_anyway_reports_nothing(runner, qtbot):
     qtbot.waitUntil(lambda: bool(calls.calls), timeout=5000)
     runner.abandon()
     work.release.set()  # the work finishes its step before seeing the cancel
+    # done comes last, so every later report has arrived by now
     qtbot.waitUntil(lambda: no_thread_left(runner), timeout=5000)
-    qtbot.wait(20)
 
     assert calls.names() == ["progress"]
+
+
+def test_an_abandoned_run_reports_no_more_progress(runner, qtbot):
+    calls, go = Calls(), threading.Event()
+
+    def report_twice(is_cancelled, report_progress):
+        report_progress(10)
+        go.wait(5)
+        report_progress(90)  # the work has not looked at is_cancelled yet
+
+    start(runner, report_twice, calls)
+    qtbot.waitUntil(lambda: bool(calls.calls), timeout=5000)
+    runner.abandon()
+    go.set()
+    qtbot.waitUntil(lambda: no_thread_left(runner), timeout=5000)
+
+    assert calls.calls == [("progress", (10,), threading.get_ident())]
 
 
 def test_stop_cancels_and_waits_for_the_thread(runner):

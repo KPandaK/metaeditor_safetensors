@@ -90,8 +90,8 @@ class BackgroundRunner(QObject):
     go on the runner's thread, once their thread has ended.
     """
 
-    def __init__(self, parent: Optional[QObject] = None):
-        super().__init__(parent)
+    def __init__(self) -> None:
+        super().__init__()
         self._last_id = 0
         self._current: Optional[int] = None
         # Every run whose thread may still be running, current or abandoned
