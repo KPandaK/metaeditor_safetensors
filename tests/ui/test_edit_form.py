@@ -3,6 +3,7 @@
 import pytest
 
 from ..model_files import read_metadata, write_model_file
+from ..test_widget_exact_text import drag
 
 # Characters a Qt text box does not show as they are: each must stay as
 # the file holds it while the user edits elsewhere in the box
@@ -124,3 +125,17 @@ def test_deleting_text_between_two_kept_breaks_keeps_both(ui, tmp_path):
 
     # The kept return and line feed now meet, yet the box shows two breaks
     assert saved_boxes(ui, path) == ["one\r\n\ntwo", "use\r\n\nthis"]
+
+
+def test_dragging_a_line_and_undoing_keep_every_break(ui, tmp_path):
+    """verifies: FLOW-EDIT-FORM-R08, verifies: FLOW-EDIT-FORM-R09"""
+    path, metadata = open_with(ui, tmp_path, "one\r\ntwo\r\n", "use\r\nthis\r\n")
+
+    # The first line and its break, dropped after the second line
+    for name, end in (("description", 8), ("usage hint", 9)):
+        drag(ui.field(name), 0, 4, end)
+    assert saved_boxes(ui, path) == ["two\r\none\r\n", "this\r\nuse\r\n"]
+
+    for name in BOXES:
+        ui.press_in(name, "Ctrl+Z")
+    assert saved_boxes(ui, path) == [metadata[key] for key in BOXES.values()]

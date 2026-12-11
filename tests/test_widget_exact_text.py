@@ -5,11 +5,9 @@ import random
 import time
 
 import pytest
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QInputMethodEvent, QTextCursor
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QTextEdit
 
-from metaeditor_safetensors.widgets import exact_text
 from metaeditor_safetensors.widgets.exact_text import (
     ExactText,
     Shown,
@@ -305,26 +303,29 @@ def test_dragging_a_long_block_on_keeps_both_blocks(qtbot):
 
 
 @pytest.mark.parametrize(
-    ("value", "start", "stop", "to", "dragged", "undone"),
+    ("value", "start", "stop", "to", "dragged"),
     [
         # A line dragged below an empty line
-        ("text\r\n\r\nmore", 0, 5, 6, "\r\ntext\r\nmore", None),
+        ("text\r\n\r\nmore", 0, 5, 6, "\r\ntext\r\nmore"),
         # A line dragged below one it starts like
-        ("foo bar\r\nfoo\r\nend", 0, 8, 12, "foo\r\nfoo bar\r\nend", None),
-        # Qt reports a span one character wider than the move. The unpaired
-        # surrogate, which the box drops, goes with the character before it
+        ("foo bar\r\nfoo\r\nend", 0, 8, 12, "foo\r\nfoo bar\r\nend"),
+        # Qt reports a span one character wider than the move
         (
             "\ud800\u2028\U0001f600\ufdd0wx\r\u2029\U0001f600",
             1,
             7,
             0,
             "\U0001f600\ufdd0wx\r\ud800\u2028\u2029\U0001f600",
-            "\u2028\U0001f600\ufdd0wx\r\ud800\u2029\U0001f600",
         ),
+        # Spans that repeat themselves: several swaps show the same text
+        ("Note\r\n\r\nNote\n\nend", 0, 10, 12, "\n\nNote\r\n\r\nNoteend"),
+        ("a\r\n\r\na\n\nb", 0, 4, 6, "\n\na\r\n\r\nab"),
+        # A move that brings a kept return before a kept line feed
+        ("x\ra\ny", 1, 2, 3, "xa\r\n\ny"),
     ],
 )
 def test_dragging_and_undoing_keep_every_character(
-    qtbot, value, start, stop, to, dragged, undone
+    qtbot, value, start, stop, to, dragged
 ):
     """verifies: FLOW-CUSTOM-FIELDS-R17, verifies: FLOW-CUSTOM-FIELDS-R18"""
     widget, text = box_with(qtbot, QTextEdit, value)
@@ -332,7 +333,7 @@ def test_dragging_and_undoing_keep_every_character(
     drag(widget, start, stop, to)
     assert text.value() == dragged
     widget.undo()
-    assert text.value() == (undone or value)
+    assert text.value() == value
     widget.redo()
     assert text.value() == dragged
 
@@ -359,6 +360,57 @@ def test_a_block_that_changes_on_the_way_keeps_what_it_passed(qtbot):
     drag(widget, 0, 4, 104)
 
     assert text.value() == "a\r\n" * 50 + "x y\n"
+
+
+def test_a_block_that_changes_on_the_way_back_keeps_what_it_passed(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\n" * 50 + "x\u00a0y")
+
+    drag(widget, 100, 103, 0)
+
+    assert text.value() == "x y" + "a\r\n" * 50
+
+
+def test_undo_after_typing_gives_back_the_value(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R17"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb")
+
+    widget.moveCursor(QTextCursor.MoveOperation.End)
+    widget.insertPlainText("\nc")
+    drag(widget, 0, 2, 5)
+    widget.undo()
+    assert text.value() == "a\r\nb\nc"
+    widget.undo()
+    assert text.value() == "a\r\nb"
+    widget.redo()
+    widget.redo()
+    assert text.value() == "b\nca\r\n"
+
+
+def test_text_typed_over_a_selection_is_typed_even_when_it_swaps_it(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R19"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb\r\n")
+
+    widget.selectAll()
+    widget.insertPlainText("b\na\n")
+
+    # Only the break the two share at their end is kept
+    assert text.value() == "b\na\r\n"
+
+
+def test_an_edit_after_undoing_a_drag_is_not_taken_for_the_drag(qtbot):
+    """verifies: FLOW-CUSTOM-FIELDS-R19"""
+    widget, text = box_with(qtbot, QTextEdit, "a\r\nb\r\n")
+    drag(widget, 0, 2, 4)
+    widget.undo()
+
+    # What the drag made, typed by hand: Qt counts as many undo steps for
+    # these edits as for the drag
+    for start, stop, typed in ((0, 3, "b"), (1, 1, "a"), (1, 1, "\n")):
+        select(widget, start, stop)
+        widget.insertPlainText(typed)
+
+    assert text.value() == "b\na\r\n"
 
 
 def test_a_break_typed_beside_an_equal_break_lands_where_typed(qtbot):

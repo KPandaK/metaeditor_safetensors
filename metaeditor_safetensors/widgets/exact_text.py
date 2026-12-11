@@ -15,7 +15,7 @@ changed is replaced, and the rest of the value stays exactly as it was.
 
 import re
 from bisect import bisect_right
-from typing import List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QTextCursor
@@ -159,24 +159,38 @@ def _overlap(a: str, b: str) -> int:
     return k
 
 
-def _turn(old: str, new: str) -> Optional[int]:
+def _turn(old: str, new: str, block: int = 0) -> Optional[int]:
     """Where old is cut so that new is its two parts swapped, as a block
     moved unchanged leaves it: new == old[turn:] + old[:turn]. None when
-    new is not old turned."""
+    new is not old turned. When old repeats itself, several cuts show the
+    same text; block, the length of the text the user had selected, picks
+    the cut a drag of it made, at either end."""
     size = len(old)
     if size != len(new) or size < 2:
         return None
+    for turn in (block, size - block):
+        if 0 < turn < size and old[turn:] + old[:turn] == new:
+            return turn
     turn = (old + old).find(new, 1, 2 * size - 1)
     return None if turn == -1 else turn
 
 
-def splice(value: str, before: Shown, after: str, start: int = 0, end: int = 0) -> str:
+def splice(
+    value: str,
+    before: Shown,
+    after: str,
+    start: int = 0,
+    end: int = 0,
+    selected: Tuple[int, int] = (0, 0),
+) -> str:
     """The value after an edit changed the box from before.text to after.
 
     The edit lies between the first start and the last end characters of
     both texts, which it left alone; the box's document reports where. A
-    block moved unchanged, as a drag or its undo does, keeps every
-    character's form, the block's included: the edit only reordered them.
+    block moved unchanged, as a drag does, keeps every character's form,
+    the block's included: the edit only reordered them. selected, the ends
+    of the text the user last selected in before.text, is the block a drag
+    moves; text typed over exactly that selection is no move.
     Otherwise what changed is replaced, and the larger of these is kept:
     what the two texts share at either end of the edit, or what a block
     that changed on the way passed over (Qt writes a dragged no-break space
@@ -196,7 +210,8 @@ def splice(value: str, before: Shown, after: str, start: int = 0, end: int = 0) 
 
     stop = start + len(old_mid)
     keep(0, start)
-    turn = _turn(old_mid, new_mid)
+    replaced = selected == (start, stop)
+    turn = None if replaced else _turn(old_mid, new_mid, selected[1] - selected[0])
     if turn is not None:
         keep(start + turn, stop)
         keep(start, start + turn)
@@ -241,7 +256,8 @@ class ExactText:
 
     Each edit the box's document reports is spliced into the value as it
     happens, before the box says its text changed, so value() is current
-    in a textChanged handler.
+    in a textChanged handler. An undo or redo gives back the value held at
+    that step exactly.
     """
 
     def __init__(self, edit: TextBox):
@@ -249,9 +265,15 @@ class ExactText:
         self._value = ""
         self._shown = Shown("")
         self._showing = False
-        # The document is taken once, for this connection: value_text says
-        # why it is not read on every keystroke
-        edit.document().contentsChange.connect(self._on_change)
+        # The value held at each count of undo steps the document has
+        self._steps: Dict[int, str] = {0: ""}
+        # The ends of the last text the user selected, in UTF-16 units
+        self._selected = (0, 0)
+        # The document is taken once: value_text says why the box's text is
+        # not read through it on every keystroke
+        self._document = edit.document()
+        self._document.contentsChange.connect(self._on_change)
+        edit.selectionChanged.connect(self._on_selection)
 
     def show(self, value: str):
         """Hold value, and show it unless the box shows it already, so the
@@ -267,15 +289,29 @@ class ExactText:
             finally:
                 self._showing = False
                 blocker.unblock()
+            # Setting the text clears the box's undo steps
+            self._steps = {0: self._value}
 
     def value(self) -> str:
         """The value, with every edit made in the box spliced in."""
         return self._value
 
+    def _on_selection(self):
+        cursor = self._edit.textCursor()
+        if cursor.hasSelection():
+            self._selected = (cursor.selectionStart(), cursor.selectionEnd())
+
     def _on_change(self, position: int, removed: int, added: int):
         if self._showing:
             return
         after = value_text(self._edit)
+        steps = self._document.availableUndoSteps()
+        held = self._steps.get(steps)
+        if held is not None and Shown(held).text == after:
+            # An undo or redo back to a step this value was held at
+            self._value = held
+            self._shown = Shown(held)
+            return
         old = self._shown.text
         start = _advance(after, 0, position)
         end = len(after) - _advance(after, start, added)
@@ -288,5 +324,14 @@ class ExactText:
             or old[len(old) - end :] != after[len(after) - end :]
         ):
             start = end = 0
-        self._value = splice(self._value, self._shown, after, start, end)
+        selected_from = _advance(old, 0, self._selected[0])
+        selected = (
+            selected_from,
+            _advance(old, selected_from, self._selected[1] - self._selected[0]),
+        )
+        self._value = splice(self._value, self._shown, after, start, end, selected)
         self._shown = Shown(self._value)
+        if not self._document.availableRedoSteps():
+            # A new edit drops the steps it can no longer be redone to
+            self._steps = {n: v for n, v in self._steps.items() if n < steps}
+        self._steps[steps] = self._value
