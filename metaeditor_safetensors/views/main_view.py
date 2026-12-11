@@ -268,6 +268,8 @@ class MainView(QMainWindow):
         self.ui.clear_thumbnail_btn.setEnabled(enabled)
         self.ui.custom_fields.setEnabled(enabled)
         self.raw_metadata_action.setEnabled(enabled)
+        # Not the form, but it changes the metadata too
+        self.set_hash_button.setEnabled(enabled)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         # The window decides on a dragged file before the widget under it
