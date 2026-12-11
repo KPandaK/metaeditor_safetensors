@@ -862,9 +862,23 @@ class MainController(QObject):
         # Ensure file has .safetensors extension
         if not filepath.lower().endswith(".safetensors"):
             filepath += ".safetensors"
+            # The dialog asked only about replacing the name as typed
+            if os.path.exists(filepath) and not self._ask_replace_file(filepath):
+                self._view.set_status_message("Not saved: nothing was replaced.", 5000)
+                return
 
         # The session moves to the new file only once it has been written
         self._start_save(filepath, self._current_file, self._on_save_as_success)
+
+    def _ask_replace_file(self, filepath: str) -> bool:
+        choice = QMessageBox.question(
+            self._view,
+            "Replace File",
+            f"{filepath} already exists. Replace it?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return choice == QMessageBox.StandardButton.Yes
 
     @Slot(str)
     def _on_save_as_success(self, filepath: str):

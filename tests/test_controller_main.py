@@ -45,7 +45,7 @@ from metaeditor_safetensors.views.main_view import MainView
 from metaeditor_safetensors.widgets.collapsible_section import CollapsibleSection
 from metaeditor_safetensors.widgets.optional_date_time_edit import NO_DATE
 
-from .model_files import read_tensor_data, write_model_file
+from .model_files import read_metadata, read_tensor_data, write_model_file
 
 CONTROLLER = "metaeditor_safetensors.controllers.main_controller"
 TENSORS = {"weight": np.arange(1024, dtype=np.float32)}
@@ -1081,3 +1081,56 @@ def test_saving_leaves_the_tensor_data_byte_for_byte(
     assert read_tensor_data(Path(path)) == tensors
     # Nothing is left beside the files: no temporary file
     assert sorted(tmp_path.iterdir()) == sorted({Path(path), Path(target)})
+
+
+@pytest.mark.parametrize("agree", [False, True])
+def test_save_as_asks_before_the_added_extension_replaces_a_file(
+    dirty_app, qtbot, mocker, tmp_path, agree
+):
+    """verifies: FLOW-SAVE-R16"""
+    app, first, _ = dirty_app
+    existing = tmp_path / "model.safetensors"
+    write_model_file(existing, {"modelspec.title": "Another model"})
+    before = existing.read_bytes()
+    mocker.patch.object(
+        QFileDialog, "getSaveFileName", return_value=(str(tmp_path / "model"), "")
+    )
+    ask = mocker.patch(
+        f"{CONTROLLER}.QMessageBox.question",
+        return_value=Button.Yes if agree else Button.No,
+    )
+
+    save_and_wait(app, qtbot, app._view.save_as_requested.emit)
+
+    ask.assert_called_once()
+    assert str(existing) in ask.call_args.args[2]
+    if agree:
+        assert app._current_file == str(existing)
+        assert read_metadata(existing) == {"modelspec.title": "Edited"}
+    else:
+        assert existing.read_bytes() == before
+        assert app._current_file == first
+        assert app._model.is_dirty()
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "first.safetensors",
+        "model.safetensors",
+        "second.safetensors",
+    ]
+
+
+def test_save_as_does_not_ask_again_about_the_name_the_dialog_asked_about(
+    dirty_app, qtbot, mocker, tmp_path
+):
+    """The file dialog asks before replacing the file it returns.
+
+    verifies: FLOW-SAVE-R16
+    """
+    app, _, second = dirty_app
+    mocker.patch.object(QFileDialog, "getSaveFileName", return_value=(second, ""))
+    ask = mocker.patch(f"{CONTROLLER}.QMessageBox.question")
+
+    save_and_wait(app, qtbot, app._view.save_as_requested.emit)
+
+    ask.assert_not_called()
+    assert app._current_file == second
+    assert read_metadata(Path(second)) == {"modelspec.title": "Edited"}
