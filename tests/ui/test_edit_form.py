@@ -35,7 +35,7 @@ def open_file(ui, tmp_path, character):
 
 @pytest.mark.parametrize("character", CHARACTERS.values(), ids=CHARACTERS.keys())
 def test_typing_in_a_text_box_keeps_the_characters_not_touched(ui, tmp_path, character):
-    """verifies: FLOW-EDIT-FORM-R01"""
+    """verifies: FLOW-EDIT-FORM-R01, verifies: FLOW-EDIT-FORM-R08"""
     path, metadata = open_file(ui, tmp_path, character)
 
     for name in BOXES:
