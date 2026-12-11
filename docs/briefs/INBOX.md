@@ -8,3 +8,4 @@ A planning pass resolves each entry by updating a brief or ADR and then deletes 
 
 ## Open
 
+- [ ] 2026-12-11 FLOW-SAVE: Save As adds `.safetensors` (R08) after the file dialog has already asked about replacing the name typed, so typing `model` where `model.safetensors` exists overwrites that model without asking. The brief does not say whether to ask first; nothing changed meanwhile.

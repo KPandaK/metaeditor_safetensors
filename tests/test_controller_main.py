@@ -6,13 +6,26 @@ Drive the real view, model and services through the controller, as the user
 would, against model files written by the official safetensors library.
 """
 
+import os
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QAbstractSpinBox,
+    QFileDialog,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QTextEdit,
+    QWidget,
+)
 from safetensors import safe_open
 from safetensors.numpy import load_file, save_file
 
@@ -21,6 +34,7 @@ from metaeditor_safetensors.controllers.main_controller import (
     ThumbnailSizeChoice,
 )
 from metaeditor_safetensors.models.metadata import Metadata
+from metaeditor_safetensors.services.config_service import ConfigService
 from metaeditor_safetensors.services.modelspec_service import ModelSpecService
 from metaeditor_safetensors.services.safetensors_service import SafetensorsService
 from metaeditor_safetensors.services.utility import ModelType, image_to_data_uri
@@ -28,9 +42,10 @@ from metaeditor_safetensors.services.widget_binding_service import (
     WidgetBindingService,
 )
 from metaeditor_safetensors.views.main_view import MainView
+from metaeditor_safetensors.widgets.collapsible_section import CollapsibleSection
 from metaeditor_safetensors.widgets.optional_date_time_edit import NO_DATE
 
-from .model_files import write_model_file
+from .model_files import read_tensor_data, write_model_file
 
 CONTROLLER = "metaeditor_safetensors.controllers.main_controller"
 TENSORS = {"weight": np.arange(1024, dtype=np.float32)}
@@ -629,3 +644,440 @@ def test_a_downscaled_image_is_not_set_if_a_save_ran_while_it_shrank(
     assert app._model.get_value("modelspec.thumbnail", None) is None
     assert "a save started" in status(app)
     assert not app._model.is_dirty()
+
+
+# --- Saving (FLOW-SAVE) ---
+
+IN_PROGRESS = "Save operation already in progress."
+
+
+class HeldWrite:
+    """Holds each save's write on its worker thread until released, so a test
+    can act while the save runs."""
+
+    def __init__(self, mocker):
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.targets: list = []
+        write = SafetensorsService.write_metadata
+
+        def held(service, filepath, *args, **kwargs):
+            self.targets.append(filepath)
+            self.started.set()
+            self.release.wait(10)
+            return write(service, filepath, *args, **kwargs)
+
+        mocker.patch.object(SafetensorsService, "write_metadata", held)
+
+
+@pytest.fixture
+def held_write(app, mocker):
+    held = HeldWrite(mocker)
+    yield held
+    held.release.set()
+
+
+def finish_held_save(app, qtbot, held):
+    held.release.set()
+    qtbot.waitUntil(
+        lambda: not app._saving and not app._safetensor_service.is_saving(),
+        timeout=5000,
+    )
+
+
+def hold_first_hash_check(mocker):
+    """Keep the first hash check running until a save stops it; later checks
+    run. Returns the files each check was asked for."""
+    compute = SafetensorsService.compute_hash_async
+    asked: list = []
+
+    def held(service, filepath, *args, **kwargs):
+        asked.append(filepath)
+        if len(asked) > 1:
+            compute(service, filepath, *args, **kwargs)
+
+    mocker.patch.object(SafetensorsService, "compute_hash_async", held)
+    return asked
+
+
+def failing_replace(mocker):
+    """Make the write fail at its last step, as on a full disk, until the
+    returned switch is turned off."""
+    replace = os.replace
+    failing = [True]
+
+    def maybe_fail(src, dst):
+        if failing[0]:
+            raise OSError("No space left on device")
+        replace(src, dst)
+
+    mocker.patch(
+        "metaeditor_safetensors.services.safetensors_service.os.replace",
+        side_effect=maybe_fail,
+    )
+    return failing
+
+
+def form_inputs(view):
+    """Every widget in the window a user could edit with, but the section
+    toggles, which only fold a section away, and the model type, which is
+    only shown."""
+    kinds = (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox, QAbstractButton)
+    window = view.centralWidget()
+    toggles = [s.toggle_button for s in window.findChildren(CollapsibleSection)]
+    return [
+        w
+        for w in window.findChildren(QWidget)
+        # The date's calendar is a popup window of its own
+        if isinstance(w, kinds) and w.window() is view and w not in toggles
+    ]
+
+
+def test_saving_with_no_file_open_says_to_open_one(app, mocker):
+    """verifies: FLOW-SAVE-R02"""
+    pick = mocker.patch.object(QFileDialog, "getSaveFileName")
+    write = mocker.spy(app._safetensor_service, "write_metadata_async")
+
+    for save in (app._view.save_requested, app._view.save_as_requested):
+        app._view.set_status_message("")
+        save.emit()
+        assert status(app) == "Please open a file first."
+
+    pick.assert_not_called()
+    write.assert_not_called()
+
+
+def test_save_without_unsaved_changes_says_so_and_writes_nothing(
+    app, qtbot, make_file, mocker, tmp_path
+):
+    """verifies: FLOW-SAVE-R03"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    open_and_check(app, qtbot, path)
+    before = (Path(path).read_bytes(), os.stat(path).st_mtime_ns)
+    write = mocker.spy(app._safetensor_service, "write_metadata_async")
+
+    app._view.save_requested.emit()
+    qtbot.wait(100)
+
+    assert status(app) == "No changes to save."
+    write.assert_not_called()
+    assert (Path(path).read_bytes(), os.stat(path).st_mtime_ns) == before
+    assert list(tmp_path.iterdir()) == [Path(path)]
+
+
+def test_the_form_cannot_be_edited_while_a_save_runs(app, qtbot, make_file, held_write):
+    """verifies: FLOW-SAVE-R04"""
+    path = make_file("model.safetensors", {"modelspec.title": "T", "my.key": "v"})
+    open_and_check(app, qtbot, path)
+    app._view.ui.title_edit.setText("Changed")
+    inputs = form_inputs(app._view)
+    # The fields, the thumbnail's buttons and the custom fields list's
+    assert {app._view.ui.title_edit, app._view.ui.set_thumbnail_btn} < set(inputs)
+    assert len(inputs) >= 16
+    assert all(w.isEnabled() for w in inputs)
+    assert app._view.raw_metadata_action.isEnabled()
+
+    app._view.save_requested.emit()
+    assert held_write.started.wait(5)
+
+    assert [w for w in inputs if w.isEnabled()] == []
+    assert not app._view.raw_metadata_action.isEnabled()
+    QTest.keyClicks(app._view.ui.author_edit, "Me")
+    app._view.ui.custom_fields.setFocus()
+    QTest.keyClicks(app._view.ui.custom_fields, "x")
+    assert app._model.get_all_data() == {"modelspec.title": "Changed", "my.key": "v"}
+
+    finish_held_save(app, qtbot, held_write)
+    assert all(w.isEnabled() for w in inputs)
+    assert app._view.raw_metadata_action.isEnabled()
+    assert file_metadata(path) == {"modelspec.title": "Changed", "my.key": "v"}
+
+
+def test_set_hash_waits_while_a_save_runs(app, qtbot, make_file, held_write):
+    """Set Hash during a save would change the metadata after it was sent to
+    be written, and the save would then show it as saved.
+
+    verifies: FLOW-SAVE-R01
+    """
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    open_and_check(app, qtbot, path)
+    assert not app._view.set_hash_button.isHidden()
+    app._view.ui.title_edit.setText("Changed")
+
+    app._view.save_requested.emit()
+    assert held_write.started.wait(5)
+    assert not app._view.set_hash_button.isEnabled()
+    QTest.mouseClick(app._view.set_hash_button, Qt.MouseButton.LeftButton)
+    finish_held_save(app, qtbot, held_write)
+
+    assert not app._model.is_dirty()
+    assert app._model.get_all_data() == file_metadata(path)
+    assert app._view.set_hash_button.isEnabled()
+
+
+@pytest.mark.parametrize("typed", ["copy", "copy.safetensors"])
+def test_save_as_adds_the_extension_to_a_name_without_it(
+    app, qtbot, make_file, mocker, tmp_path, typed
+):
+    """verifies: FLOW-SAVE-R08"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    open_and_check(app, qtbot, path)
+    app._view.ui.title_edit.setText("Changed")
+    pick = mocker.patch.object(
+        QFileDialog, "getSaveFileName", return_value=(str(tmp_path / typed), "")
+    )
+
+    save_and_wait(app, qtbot, app._view.save_as_requested.emit)
+
+    target = str(tmp_path / "copy.safetensors")
+    assert pick.call_args.args[2] == str(tmp_path)  # starts in the file's folder
+    assert app._current_file == target
+    assert file_metadata(target) == {"modelspec.title": "Changed"}
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "copy.safetensors",
+        "model.safetensors",
+    ]
+
+
+@pytest.fixture
+def recent_files(app, tmp_path):
+    """A real recent files list, kept outside the folder the models are in."""
+    config = ConfigService(tmp_path.parent / f"{tmp_path.name}-settings.json")
+    config.add_recent_file(str(tmp_path / "older.safetensors"))
+    app._config_service = config
+    config.add_recent_files_observer(app._on_recent_files_changed)
+    return config
+
+
+def recent_menu(app):
+    """The files the Open Recent menu lists, by full path, in order."""
+    actions = app._view.recent_files_menu.actions()
+    return [a.toolTip() for a in actions if a.toolTip().endswith(".safetensors")]
+
+
+def test_save_as_puts_the_new_file_first_in_the_recent_files(
+    app, qtbot, make_file, mocker, tmp_path, recent_files
+):
+    """verifies: FLOW-SAVE-R10"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    open_and_check(app, qtbot, path)
+    target = str(tmp_path / "copy.safetensors")
+    mocker.patch.object(QFileDialog, "getSaveFileName", return_value=(target, ""))
+
+    # Save As writes a copy even with no unsaved changes
+    save_and_wait(app, qtbot, app._view.save_as_requested.emit)
+
+    expected = [target, path, str(tmp_path / "older.safetensors")]
+    assert recent_files.get_recent_files() == expected
+    assert recent_menu(app) == expected
+
+
+def test_a_failed_save_as_leaves_the_recent_files_alone(
+    app, qtbot, make_file, mocker, tmp_path, recent_files
+):
+    """verifies: FLOW-SAVE-R10"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    open_and_check(app, qtbot, path)
+    before = recent_files.get_recent_files()
+    target = str(tmp_path / "copy.safetensors")
+    mocker.patch.object(QFileDialog, "getSaveFileName", return_value=(target, ""))
+    failing_replace(mocker)
+
+    save_and_wait(app, qtbot, app._view.save_as_requested.emit)
+
+    assert status(app).startswith("Save failed")
+    assert recent_files.get_recent_files() == before
+    assert recent_menu(app) == before
+
+
+def save_while_hash_check_runs(app, qtbot, mocker, path, target, save):
+    """Save to target while the first hash check of path runs, and return
+    the files hash checks were asked for once the next check ends."""
+    asked = hold_first_hash_check(mocker)
+    app._load_file(path)
+    assert app._hash_running
+    app._view.ui.title_edit.setText("Changed")
+    mocker.patch.object(QFileDialog, "getSaveFileName", return_value=(target, ""))
+    cancel = mocker.spy(app._safetensor_service, "cancel_hash")
+
+    save.emit()
+    cancel.assert_called()
+    qtbot.waitUntil(lambda: len(asked) == 2, timeout=5000)
+    qtbot.waitUntil(lambda: not app._hash_running, timeout=5000)
+    return asked
+
+
+def test_the_hash_is_checked_again_after_a_save_stops_it(app, qtbot, make_file, mocker):
+    """verifies: FLOW-SAVE-R12"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+
+    asked = save_while_hash_check_runs(
+        app, qtbot, mocker, path, path, app._view.save_requested
+    )
+
+    # Checked from the start, and the result kept
+    assert asked == [path, path]
+    assert app._computed_hash == app._safetensor_service.calculate_hash(path)
+    assert not app._view.set_hash_button.isHidden()  # the file stores no hash
+    assert status(app) == f"Successfully saved to {path}"
+
+
+def test_after_save_as_stops_the_hash_check_the_new_file_is_checked(
+    app, qtbot, make_file, mocker, tmp_path
+):
+    # The brief's step 2: the product checks the open file again
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    target = str(tmp_path / "copy.safetensors")
+
+    asked = save_while_hash_check_runs(
+        app, qtbot, mocker, path, target, app._view.save_as_requested
+    )
+
+    assert asked == [path, target]
+    assert app._computed_hash == app._safetensor_service.calculate_hash(target)
+    assert status(app) == f"Successfully saved to {target}"
+
+
+def test_the_hash_is_checked_again_after_a_failed_save_stops_it(
+    app, qtbot, make_file, mocker
+):
+    """verifies: FLOW-SAVE-R12"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    asked = hold_first_hash_check(mocker)
+    app._load_file(path)
+    app._view.ui.title_edit.setText("Changed")
+    failing_replace(mocker)
+
+    app._view.save_requested.emit()
+    qtbot.waitUntil(lambda: len(asked) == 2, timeout=5000)
+    qtbot.waitUntil(lambda: not app._hash_running, timeout=5000)
+
+    assert asked == [path, path]
+    assert app._computed_hash == app._safetensor_service.calculate_hash(path)
+    assert status(app).startswith("Save failed")
+
+
+@pytest.mark.parametrize("then", ["open", "close"])
+def test_no_hash_check_of_the_saved_file_when_moving_on(
+    app, qtbot, make_file, mocker, then
+):
+    """verifies: FLOW-SAVE-R12"""
+    first = make_file("first.safetensors", {"modelspec.title": "First"})
+    second = make_file("second.safetensors", {"modelspec.title": "Second"})
+    asked = hold_first_hash_check(mocker)
+    app._load_file(first)
+    app._view.ui.title_edit.setText("Edited")
+    app._view.show()
+    mocker.patch.object(app, "_ask_unsaved_changes", return_value=Button.Save)
+
+    if then == "open":
+        app.on_file_dropped(second)
+        qtbot.waitUntil(lambda: app._current_file == second, timeout=5000)
+        assert asked == [first, second]
+    else:
+        assert app._view.close() is False
+        qtbot.waitUntil(lambda: not app._view.isVisible(), timeout=5000)
+        qtbot.wait(100)
+        assert asked == [first]
+    assert file_metadata(first) == {"modelspec.title": "Edited"}
+
+
+def test_a_second_save_while_one_runs_is_refused_and_says_so(
+    app, qtbot, make_file, mocker, tmp_path, held_write
+):
+    """verifies: FLOW-SAVE-R13"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    open_and_check(app, qtbot, path)
+    app._view.ui.title_edit.setText("Changed")
+    pick = mocker.patch.object(
+        QFileDialog,
+        "getSaveFileName",
+        return_value=(str(tmp_path / "copy.safetensors"), ""),
+    )
+
+    app._view.save_requested.emit()
+    assert held_write.started.wait(5)
+    for save in (app._view.save_requested, app._view.save_as_requested):
+        app._view.set_status_message("")
+        save.emit()
+        assert status(app) == IN_PROGRESS
+    pick.assert_not_called()  # no file is asked for that could not be written
+
+    finish_held_save(app, qtbot, held_write)
+    qtbot.wait(100)
+    assert held_write.targets == [path]
+    assert list(tmp_path.iterdir()) == [Path(path)]
+    assert file_metadata(path) == {"modelspec.title": "Changed"}
+
+
+def test_save_during_a_save_as_without_changes_says_one_is_in_progress(
+    app, qtbot, make_file, mocker, tmp_path, held_write
+):
+    """verifies: FLOW-SAVE-R13"""
+    path = make_file("model.safetensors", {"modelspec.title": "T"})
+    open_and_check(app, qtbot, path)
+    target = str(tmp_path / "copy.safetensors")
+    mocker.patch.object(QFileDialog, "getSaveFileName", return_value=(target, ""))
+
+    app._view.save_as_requested.emit()
+    assert held_write.started.wait(5)
+    app._view.save_requested.emit()
+
+    assert status(app) == IN_PROGRESS
+    finish_held_save(app, qtbot, held_write)
+    assert held_write.targets == [target]
+
+
+@pytest.mark.parametrize("then", ["open", "close"])
+def test_a_failed_save_from_the_prompt_neither_opens_nor_closes(
+    dirty_app, qtbot, mocker, then
+):
+    """verifies: FLOW-SAVE-R15"""
+    app, first, second = dirty_app
+    app._view.show()
+    before = Path(first).read_bytes()
+    mocker.patch.object(app, "_ask_unsaved_changes", return_value=Button.Save)
+    failing = failing_replace(mocker)
+
+    if then == "open":
+        app.on_file_dropped(second)
+    else:
+        assert app._view.close() is False
+    qtbot.waitUntil(lambda: status(app).startswith("Save failed"), timeout=5000)
+    qtbot.wait(100)
+
+    assert app._current_file == first
+    assert app._view.isVisible()
+    assert app._model.get_value("modelspec.title") == "Edited"
+    assert app._model.is_dirty()
+    assert Path(first).read_bytes() == before
+
+    # A later save that succeeds only saves: the prompt's choice is over
+    failing[0] = False
+    app._view.ui.title_edit.setText("Edited again")
+    save_and_wait(app, qtbot, app._view.save_requested.emit)
+    qtbot.wait(100)
+    assert file_metadata(first) == {"modelspec.title": "Edited again"}
+    assert app._current_file == first
+    assert app._view.isVisible()
+
+
+@pytest.mark.parametrize("save_as", [False, True])
+def test_saving_leaves_the_tensor_data_byte_for_byte(
+    app, qtbot, make_raw_file, mocker, tmp_path, save_as
+):
+    """verifies: PRD-METAEDITOR-R03"""
+    path = make_raw_file("model.safetensors", {"modelspec.title": "T"})
+    tensors = read_tensor_data(Path(path))
+    open_and_check(app, qtbot, path)
+    app._view.ui.title_edit.setText("A longer title than before, moving the data")
+    target = str(tmp_path / "copy.safetensors") if save_as else path
+    mocker.patch.object(QFileDialog, "getSaveFileName", return_value=(target, ""))
+
+    save = app._view.save_as_requested if save_as else app._view.save_requested
+    save_and_wait(app, qtbot, save.emit)
+
+    assert read_tensor_data(Path(target)) == tensors
+    assert read_tensor_data(Path(path)) == tensors
+    # Nothing is left beside the files: no temporary file
+    assert sorted(tmp_path.iterdir()) == sorted({Path(path), Path(target)})

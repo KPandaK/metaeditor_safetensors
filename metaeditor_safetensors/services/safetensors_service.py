@@ -3,7 +3,7 @@ import json
 import logging
 import os
 import struct
-from typing import Any, Callable, Dict, Optional
+from typing import Any, BinaryIO, Callable, Dict, Optional
 
 from PySide6.QtCore import QThread
 
@@ -25,6 +25,18 @@ def to_string_metadata(metadata: Dict[str, Any]) -> Dict[str, str]:
     return {
         str(key): metadata_value_as_string(value) for key, value in metadata.items()
     }
+
+
+def _create_temp_file(filepath: str) -> BinaryIO:
+    """Create the file a save writes before it replaces filepath, beside it,
+    under a name no file has: a file already there is the user's to keep."""
+    for attempt in range(100):
+        candidate = f"{filepath}.{attempt}.tmp" if attempt else f"{filepath}.tmp"
+        try:
+            return open(candidate, "xb")
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"No free name for a temporary file beside {filepath}")
 
 
 class SafetensorsService:
@@ -76,11 +88,13 @@ class SafetensorsService:
         progress_callback: Optional[Callable[[int], None]] = None,
         source_filepath: Optional[str] = None,
     ) -> str:
-        temp_filepath = filepath + ".tmp"
         source_file = source_filepath or filepath
+        # Set once this save has made its temporary file, which only it removes
+        temp_filepath: Optional[str] = None
 
         try:
-            with open(source_file, "rb") as f_in, open(temp_filepath, "wb") as f_out:
+            with open(source_file, "rb") as f_in, _create_temp_file(filepath) as f_out:
+                temp_filepath = f_out.name
                 # Read and update the header
                 header_len_bytes = f_in.read(8)
                 if len(header_len_bytes) != 8:
@@ -126,6 +140,7 @@ class SafetensorsService:
 
             # Replace the original file with the temp file
             os.replace(temp_filepath, filepath)
+            temp_filepath = None
 
             if progress_callback is not None:
                 progress_callback(100)
@@ -133,13 +148,9 @@ class SafetensorsService:
             return filepath
 
         except Exception as e:
-            # Clean up the temp file on error
-            if os.path.exists(temp_filepath):
-                os.remove(temp_filepath)
             raise IOError(f"Failed to save file: {e}")
         finally:
-            # Final cleanup just in case
-            if os.path.exists(temp_filepath):
+            if temp_filepath is not None:
                 try:
                     os.remove(temp_filepath)
                 except OSError:

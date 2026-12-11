@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import threading
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -10,6 +11,8 @@ from safetensors import safe_open
 from safetensors.numpy import load_file, save_file
 
 from metaeditor_safetensors.services.safetensors_service import SafetensorsService
+
+from .model_files import read_metadata, read_tensor_data, write_model_file
 
 
 @pytest.fixture
@@ -534,3 +537,91 @@ class TestWriteStringValues:
         with safe_open(test_filepath, framework="numpy") as f:
             metadata = f.metadata()
         assert metadata == {"author": "A", "modelspec.tags": '["a", "b"]', "steps": "3"}
+
+
+# --- The file on disk around a save ---
+
+# More than one copy chunk, so a write can stop part of the way through
+BIG_TENSOR_DATA = bytes(range(256)) * (10 * 1024)
+
+
+def folder_contents(folder: Path):
+    return {p.name: p.read_bytes() for p in folder.iterdir()}
+
+
+@pytest.fixture
+def model_folder(tmp_path):
+    """A model, and beside it a file a user named as the save's temporary
+    file would be named."""
+    write_model_file(tmp_path / "model.safetensors", {"a": "1"}, BIG_TENSOR_DATA)
+    (tmp_path / "model.safetensors.tmp").write_bytes(b"the user's own file")
+    return tmp_path
+
+
+def stop_after_first_chunk(progress):
+    if progress < 100:
+        raise OSError("The device is not ready")
+
+
+@pytest.mark.parametrize("save_as", [False, True])
+def test_a_save_changes_only_the_file_saved_to(service, model_folder, save_as):
+    """verifies: PRD-METAEDITOR-R03"""
+    source = model_folder / "model.safetensors"
+    target = model_folder / ("copy.safetensors" if save_as else "model.safetensors")
+    before = folder_contents(model_folder)
+
+    service.write_metadata(
+        str(target), {"a": "2"}, source_filepath=str(source) if save_as else None
+    )
+
+    after = folder_contents(model_folder)
+    assert read_metadata(target) == {"a": "2"}
+    assert read_tensor_data(target) == BIG_TENSOR_DATA
+    del after[target.name]
+    before.pop(target.name, None)
+    assert after == before
+
+
+@pytest.mark.parametrize("save_as", [False, True])
+@pytest.mark.parametrize("fails_at", ["copying", "replacing"])
+def test_a_failed_save_leaves_every_file_as_it_was(
+    service, model_folder, mocker, save_as, fails_at
+):
+    """verifies: PRD-METAEDITOR-R04"""
+    source = model_folder / "model.safetensors"
+    target = model_folder / ("copy.safetensors" if save_as else "model.safetensors")
+    before = folder_contents(model_folder)
+    progress = None
+    if fails_at == "copying":
+        progress = stop_after_first_chunk
+    else:
+        mocker.patch(
+            "metaeditor_safetensors.services.safetensors_service.os.replace",
+            side_effect=OSError("No space left on device"),
+        )
+
+    with pytest.raises(IOError, match="Failed to save file"):
+        service.write_metadata(
+            str(target),
+            {"a": "2"},
+            progress_callback=progress,
+            source_filepath=str(source) if save_as else None,
+        )
+
+    assert folder_contents(model_folder) == before
+
+
+def test_a_save_as_from_a_file_gone_missing_leaves_the_folder_alone(
+    service, model_folder
+):
+    """verifies: PRD-METAEDITOR-R04"""
+    before = folder_contents(model_folder)
+
+    with pytest.raises(IOError, match="Failed to save file"):
+        service.write_metadata(
+            str(model_folder / "model.safetensors"),
+            {"a": "2"},
+            source_filepath=str(model_folder / "gone.safetensors"),
+        )
+
+    assert folder_contents(model_folder) == before

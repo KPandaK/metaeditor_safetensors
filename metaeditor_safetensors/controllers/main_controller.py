@@ -39,6 +39,7 @@ from ..views.thumbnail_dialog import ThumbnailDialog
 logger = logging.getLogger(__name__)
 
 HASH_KEY = "modelspec.hash_sha256"
+SAVE_IN_PROGRESS = "Save operation already in progress."
 
 
 def _ignore_result(result: Any) -> None:
@@ -775,6 +776,8 @@ class MainController(QObject):
         if not self._current_file:
             self._view.set_status_message("Please open a file first.")
             return
+        if self._refuse_while_saving():
+            return
 
         if not self._enter_typed_fields():
             return
@@ -783,6 +786,13 @@ class MainController(QObject):
             return
 
         self._save_current_file()
+
+    def _refuse_while_saving(self) -> bool:
+        """Whether a save is running, in which case say so: a save started
+        now must not wait on it, or ask for a file it could not write."""
+        if self._saving:
+            self._view.set_status_message(SAVE_IN_PROGRESS)
+        return self._saving
 
     def _save_current_file(self) -> bool:
         if not self._current_file:
@@ -797,7 +807,7 @@ class MainController(QObject):
     ) -> bool:
         # Prevent multiple save operations
         if self._safetensor_service.is_saving():
-            self._view.set_status_message("Save operation already in progress.")
+            self._view.set_status_message(SAVE_IN_PROGRESS)
             return False
 
         self._saves_started += 1
@@ -821,7 +831,7 @@ class MainController(QObject):
         )
 
         if not success:
-            self._view.set_status_message("Save operation already in progress.")
+            self._view.set_status_message(SAVE_IN_PROGRESS)
             self._view.set_all_fields_enabled(True)
             self._view.hide_progress_bar()
         self._saving = success
@@ -831,6 +841,8 @@ class MainController(QObject):
     def on_save_as_requested(self):
         if not self._current_file:
             self._view.set_status_message("Please open a file first.")
+            return
+        if self._refuse_while_saving():
             return
 
         if not self._enter_typed_fields():

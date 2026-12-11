@@ -270,6 +270,8 @@ class MainView(QMainWindow):
         self.ui.clear_thumbnail_btn.setEnabled(enabled)
         self.ui.custom_fields.setEnabled(enabled)
         self.raw_metadata_action.setEnabled(enabled)
+        # Not the form, but it changes the metadata too
+        self.set_hash_button.setEnabled(enabled)
 
     def _is_valid_safetensors_file(self, urls):
         for url in urls:
