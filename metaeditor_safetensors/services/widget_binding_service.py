@@ -1,7 +1,7 @@
 import logging
 from enum import Enum
 from functools import lru_cache
-from typing import Any, Callable, List, Optional, Set
+from typing import Any, Callable, List, Optional, Set, Union
 
 from PySide6.QtCore import QDateTime, Qt
 from PySide6.QtGui import QPixmap
@@ -28,13 +28,22 @@ class BindingType(Enum):
     ONE_WAY_TO_SOURCE = "one_way_to_source"
 
 
+# A binding's getter or setter: the name of a method of its widget, or a
+# callable that reads or shows the value for it
+Accessor = Union[str, Callable]
+
+
+def _resolve(widget: QWidget, accessor: Accessor) -> Callable:
+    return getattr(widget, accessor) if isinstance(accessor, str) else accessor
+
+
 class FieldBinding:
     def __init__(
         self,
         field_key: str,
         widget: QWidget,
-        getter: str,
-        setter: str,
+        getter: Accessor,
+        setter: Accessor,
         signal: str,
         binding_type: BindingType = BindingType.TWO_WAY,
         to_metadata_converter: Optional[Callable] = None,
@@ -96,7 +105,7 @@ class WidgetBindingService:
             self._ensure_metadata_service()
 
             # Get value from widget
-            getter = getattr(binding.widget, binding.getter)
+            getter = _resolve(binding.widget, binding.getter)
             raw_value = getter()
 
             # Convert value if needed
@@ -167,7 +176,7 @@ class WidgetBindingService:
                     converted_value = binding.from_metadata_converter(raw_value)
 
                     # Set value on widget
-                    setter = getattr(binding.widget, binding.setter)
+                    setter = _resolve(binding.widget, binding.setter)
                     setter(converted_value)
 
                     logger.debug(
@@ -179,30 +188,6 @@ class WidgetBindingService:
                 finally:
                     # Re-enable signals
                     binding.widget.blockSignals(False)
-
-    def clear_all_widgets(self) -> None:
-        logger.debug("Clearing all widgets")
-
-        for binding in self._bindings:
-            try:
-                binding.widget.blockSignals(True)
-
-                # Set appropriate empty/default value based on widget type
-                if binding.setter == "setText" or binding.setter == "setPlainText":
-                    getattr(binding.widget, binding.setter)("")
-                elif binding.setter == "setDateTime":
-                    getattr(binding.widget, binding.setter)(NO_DATE)
-                elif binding.setter == "setCurrentIndex":
-                    # For comboboxes, set to first item (usually "Unknown")
-                    getattr(binding.widget, binding.setter)(0)
-                else:
-                    # Try to set empty string as fallback
-                    getattr(binding.widget, binding.setter)("")
-
-            except Exception as e:
-                logger.error(f"Error clearing widget {binding.field_key}: {e}")
-            finally:
-                binding.widget.blockSignals(False)
 
 
 # Converter functions for common data types. Every value they give the

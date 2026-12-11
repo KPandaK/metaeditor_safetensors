@@ -39,11 +39,11 @@ class AboutDialog(QDialog):
         self.ui.copy_version_btn.clicked.connect(self._copy_version_to_clipboard)
 
     def _setup_clickable_images(self):
-        # Override mouse events to handle clicks
-        self.ui.github_link.mousePressEvent = lambda event: self._open_github_link(
-            event
-        )
-        self.ui.kofi_link.mousePressEvent = lambda event: self._open_kofi_link(event)
+        # Signals, not handlers assigned onto the images: a handler that
+        # refers back to this dialog would hold it in a reference cycle, which
+        # Python frees whenever its collector runs, possibly on a worker thread
+        self.ui.github_link.clicked.connect(self._open_github_link)
+        self.ui.kofi_link.clicked.connect(self._open_kofi_link)
 
         self._update_link_buttons()
 
@@ -61,15 +61,13 @@ class AboutDialog(QDialog):
         else:
             self.ui.github_link.setMode(ThemeMode.LIGHT)
 
-    def _open_github_link(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            QDesktopServices.openUrl(
-                QUrl("https://github.com/KPandaK/metaeditor_safetensors")
-            )
+    def _open_github_link(self):
+        QDesktopServices.openUrl(
+            QUrl("https://github.com/KPandaK/metaeditor_safetensors")
+        )
 
-    def _open_kofi_link(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            QDesktopServices.openUrl(QUrl("https://ko-fi.com/kpandak"))
+    def _open_kofi_link(self):
+        QDesktopServices.openUrl(QUrl("https://ko-fi.com/kpandak"))
 
     def _copy_version_to_clipboard(self):
         clipboard = QApplication.clipboard()

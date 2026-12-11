@@ -19,6 +19,7 @@ from collections import Counter
 from typing import Dict, List, Optional, Tuple, Union
 
 from PySide6.QtCore import QSignalBlocker
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QPlainTextEdit, QTextEdit
 
 TextBox = Union[QTextEdit, QPlainTextEdit]
@@ -42,8 +43,13 @@ def value_text(edit: TextBox) -> str:
 
     The raw text keeps a no-break space and a line separator that
     toPlainText would change; only Qt's paragraph mark is a line break.
+    It is read through a cursor, not the box's document: with the form's
+    boxes read on every keystroke, taking the document from Python crashed
+    the test run on Windows (PySide6 6.12).
     """
-    return edit.document().toRawText().replace(PARAGRAPH_SEPARATOR, "\n")
+    cursor = edit.textCursor()
+    cursor.select(QTextCursor.SelectionType.Document)
+    return cursor.selectedText().replace(PARAGRAPH_SEPARATOR, "\n")
 
 
 class Shown:
