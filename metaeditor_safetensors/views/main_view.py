@@ -39,6 +39,8 @@ class MainView(QMainWindow):
     # --- Hash Signals ---
     set_hash_requested = Signal()
 
+    raw_metadata_requested = Signal()
+
     def __init__(self, config_service):
         super().__init__()
 
@@ -165,15 +167,12 @@ class MainView(QMainWindow):
         # View Menu
         view_menu = menu_bar.addMenu("&View")
 
-        raw_view_action = QAction("View &Raw Metadata", self)
-        raw_view_action.setShortcut("Ctrl+Shift+R")
-        raw_view_action.setEnabled(False)  # Not implemented yet
-        view_menu.addAction(raw_view_action)
-
-        tensors_view_action = QAction("View &Tensors", self)
-        tensors_view_action.setShortcut("Ctrl+Shift+T")
-        tensors_view_action.setEnabled(False)  # Not implemented yet
-        view_menu.addAction(tensors_view_action)
+        # Enabled with the form: only while a file is open and no save runs
+        self.raw_metadata_action = QAction("View &Raw Metadata", self)
+        self.raw_metadata_action.setShortcut("Ctrl+Shift+R")
+        self.raw_metadata_action.setEnabled(False)
+        self.raw_metadata_action.triggered.connect(self.raw_metadata_requested)
+        view_menu.addAction(self.raw_metadata_action)
 
         # Help Menu
         help_menu = menu_bar.addMenu("&Help")
@@ -270,6 +269,7 @@ class MainView(QMainWindow):
         self.ui.view_thumbnail_btn.setEnabled(enabled)
         self.ui.clear_thumbnail_btn.setEnabled(enabled)
         self.ui.custom_fields.setEnabled(enabled)
+        self.raw_metadata_action.setEnabled(enabled)
 
     def _is_valid_safetensors_file(self, urls):
         for url in urls:
