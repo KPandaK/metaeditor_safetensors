@@ -956,3 +956,6 @@ class MainController(QObject):
 
         # Enable fields only if a file is loaded
         self._view.set_all_fields_enabled(self._current_file is not None)
+        if self._current_file is None:
+            # With no file open there is nothing to be compliant or not
+            self._view.status_widget.on_compliance_changed(None)
